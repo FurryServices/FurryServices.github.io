@@ -605,6 +605,12 @@ body {
   gap: 14px;
 }
 
+.leader-role-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
 .team-panel > .team-tabs {
   grid-column: 1 / -1;
 }
@@ -630,7 +636,8 @@ body {
   font-size: 13px;
 }
 
-.team-role .staff-roster {
+.team-role .staff-roster,
+.leader-role-list .staff-roster {
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 10px;
 }
@@ -692,7 +699,8 @@ body {
     gap: 10px;
   }
 
-  .team-role .staff-roster {
+  .team-role .staff-roster,
+  .leader-role-list .staff-roster {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

@@ -2,12 +2,98 @@
 const scriptUrl = new URL(document.currentScript.src);
 const siteRoot = new URL("../", scriptUrl);
 const staffDataUrl = new URL("data/staff.json", scriptUrl);
+const SHOW_EMPTY_ROLE_SLOTS = false;
 
 function createElement(tagName, className, text) {
   const element = document.createElement(tagName);
   if (className) element.className = className;
   if (text) element.textContent = text;
   return element;
+}
+
+const TEAM_DEFINITIONS = [
+  { id: "discord-mod", label: "Discord Mod", aliases: ["discord mod"] },
+  { id: "event-team", label: "Event Team", aliases: ["event team"] },
+  { id: "drive-mod", label: "Drive Mod", aliases: ["drive mod"] },
+  { id: "tracker-manager", label: "Tracker Manager", aliases: ["tracker manager", "trackers manager"] },
+  { id: "recruiter", label: "Recruiter", aliases: ["recruiter"] },
+  { id: "website-team", label: "Website Team", aliases: ["website team"] },
+  { id: "media-team", label: "Media Team", aliases: ["media team"] },
+];
+
+const LEADER_DEFINITIONS = [
+  { id: "ceo", label: "CEO" },
+  { id: "coo", label: "COO" },
+  { id: "manager", label: "Manager" },
+  { id: "jrManager", label: "Jr. Manager" },
+  { id: "heads", label: "Heads" },
+];
+
+function normalizeRoleText(role) {
+  return role.toLowerCase().replaceAll(".", "").replace(/\s+/g, " ").trim();
+}
+
+function normalizeDisplayName(name) {
+  return String(name).normalize("NFKC").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function normalizeStaffData(rawData) {
+  const members = Object.entries(rawData)
+    .filter(([, record]) => record
+      && typeof record === "object"
+      && record.name
+      && normalizeDisplayName(record.name) !== "furry service media")
+    .map(([id, record]) => ({
+      id,
+      name: record.name,
+      image: record.picture,
+      roles: typeof record.role === "string"
+        ? record.role.split(",").map((role) => role.trim()).filter(Boolean)
+        : [],
+      veteran: String(record.veteran).toLowerCase() === "true",
+    }));
+
+  const currentMembers = members.filter((member) => !member.veteran);
+  const veterans = members.filter((member) => member.veteran).map((member) => ({
+    ...member,
+    formerRoles: member.roles,
+  }));
+  const leaders = Object.fromEntries(LEADER_DEFINITIONS.map((leader) => [leader.id, []]));
+  const teams = TEAM_DEFINITIONS.map((team) => ({
+    ...team,
+    roles: { head: [], normal: [], jr: [] },
+  }));
+
+  for (const member of currentMembers) {
+    for (const roleText of member.roles) {
+      const role = normalizeRoleText(roleText);
+      const leaderId = LEADER_DEFINITIONS.find((leader) => {
+        if (leader.id === "heads") return role === "heads" || role.startsWith("head ");
+        return role === normalizeRoleText(leader.label);
+      })?.id;
+
+      if (leaderId && !leaders[leaderId].includes(member.id)) {
+        leaders[leaderId].push(member.id);
+      }
+
+      let level = "normal";
+      let teamName = role;
+      if (role.startsWith("head ")) {
+        level = "head";
+        teamName = role.slice(5);
+      } else if (role.startsWith("jr ")) {
+        level = "jr";
+        teamName = role.slice(3);
+      }
+
+      const team = teams.find((candidate) => candidate.aliases.includes(teamName));
+      if (team && !team.roles[level].includes(member.id)) {
+        team.roles[level].push(member.id);
+      }
+    }
+  }
+
+  return { currentMembers, leaders, teams, veterans };
 }
 
 function createTabButton(id, label, panelId, selected) {
@@ -93,7 +179,9 @@ function createRoster(members, showFormerRoles = false) {
 
 function renderCurrentStaff(container, data) {
   const membersById = new Map(data.currentMembers.map((member) => [member.id, member]));
-  const assignedIds = new Set(data.currentHeads);
+  const leaderRoles = LEADER_DEFINITIONS;
+  const leaders = data.leaders;
+  const assignedIds = new Set(leaderRoles.flatMap((role) => leaders[role.id] || []));
 
   for (const team of data.teams) {
     for (const memberIds of Object.values(team.roles)) {
@@ -105,24 +193,42 @@ function renderCurrentStaff(container, data) {
   viewTablist.setAttribute("role", "tablist");
   viewTablist.setAttribute("aria-label", "Staff sections");
 
-  const headsTab = createTabButton("current-heads-tab", "Current Heads", "current-heads-panel", true);
+  const leadersTab = createTabButton("leaders-tab", "Leaders", "leaders-panel", true);
   const teamsTab = createTabButton("teams-tab", "Teams", "teams-panel", false);
-  const headsPanel = createTabPanel("current-heads-panel", headsTab.id, "staff-panel", true);
+  const leadersPanel = createTabPanel("leaders-panel", leadersTab.id, "staff-panel", true);
   const teamsPanel = createTabPanel("teams-panel", teamsTab.id, "staff-panel", false);
 
-  viewTablist.append(headsTab, teamsTab);
-  headsPanel.append(createElement("h2", "staff-subheading", "Current Heads"));
-  const heads = data.currentHeads.map((memberId) => membersById.get(memberId)).filter(Boolean);
-  if (heads.length) {
-    headsPanel.append(createRoster(heads));
-  } else {
-    headsPanel.append(createElement("p", "staff-empty", "No member assigned to Current Heads yet."));
-  }
+  viewTablist.append(leadersTab, teamsTab);
+
+  leadersPanel.classList.add("leader-role-list");
+  leaderRoles.forEach((role) => {
+    const rolePanel = createElement("section", "team-role leader-role-section");
+    const heading = createElement("h3", "team-role-heading", role.label);
+    heading.id = `leader-${role.id}-heading`;
+    rolePanel.setAttribute("aria-labelledby", heading.id);
+    rolePanel.append(heading);
+
+    const memberIds = role.id === "heads"
+      ? [...new Set([
+        ...(leaders.heads || []),
+        ...data.teams.flatMap((team) => team.roles.head || []),
+      ])]
+      : leaders[role.id] || [];
+    const members = memberIds.map((memberId) => membersById.get(memberId)).filter(Boolean);
+
+    if (members.length) {
+      rolePanel.append(createRoster(members));
+    } else if (SHOW_EMPTY_ROLE_SLOTS) {
+      rolePanel.append(createElement("p", "staff-empty", `No member assigned to ${role.label} yet.`));
+    }
+
+    if (members.length || SHOW_EMPTY_ROLE_SLOTS) leadersPanel.append(rolePanel);
+  });
 
   const unassignedMembers = data.currentMembers.filter((member) => !assignedIds.has(member.id));
   if (unassignedMembers.length) {
-    headsPanel.append(createElement("h2", "staff-subheading", "Unassigned current members"));
-    headsPanel.append(createRoster(unassignedMembers));
+    leadersPanel.append(createElement("h2", "staff-subheading", "Unassigned current members"));
+    leadersPanel.append(createRoster(unassignedMembers));
   }
 
   const teamTablist = createElement("div", "team-tabs");
@@ -147,9 +253,10 @@ function renderCurrentStaff(container, data) {
       rolePanel.append(heading);
 
       const roleMembers = (team.roles[role.id] || []).map((memberId) => membersById.get(memberId)).filter(Boolean);
+      if (roleMembers.length === 0 && !SHOW_EMPTY_ROLE_SLOTS) continue;
       if (roleMembers.length) {
         rolePanel.append(createRoster(roleMembers));
-      } else {
+      } else if (SHOW_EMPTY_ROLE_SLOTS) {
         rolePanel.append(createElement("p", "staff-empty", `No member assigned to ${role.label} yet.`));
       }
 
@@ -167,7 +274,7 @@ function renderCurrentStaff(container, data) {
   }
 
   teamsPanel.prepend(teamTablist);
-  container.replaceChildren(viewTablist, headsPanel, teamsPanel);
+  container.replaceChildren(viewTablist, leadersPanel, teamsPanel);
   initializeTabList(viewTablist);
   initializeTabList(teamTablist);
 }
@@ -179,7 +286,7 @@ function renderVeterans(container, data) {
 async function loadStaffData() {
   const response = await fetch(staffDataUrl, { cache: "no-cache" });
   if (!response.ok) throw new Error(`Could not load staff data (${response.status}).`);
-  return response.json();
+  return normalizeStaffData(await response.json());
 }
 
 loadStaffData()
