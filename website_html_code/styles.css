@@ -127,7 +127,7 @@ body {
   pointer-events: none;
 }
 
-.nav-stage.is-open .nav-submenu {
+.nav-submenu.is-active {
   transform: translateY(0) scale(1);
   opacity: 1;
   pointer-events: auto;

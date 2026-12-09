@@ -2,25 +2,57 @@ const scriptUrl = new URL(document.currentScript.src);
 const siteRoot = new URL("../", scriptUrl);
 const navigationItems = [
   { type: "link", label: "Home", path: "sites/index.html" },
+  { label: "Discord", url: "https://discord.gg/xphgamHTUc" },
   { type: "link", label: "About", path: "sites/about.html" },
   {
     type: "group",
     id: "Links",
     label: "Links",
     items: [
+            { type: "link", label: "Discord", url: "https://discord.gg/xphgamHTUc" },
+            { type: "link", label: "YouTube", url: "https://youtube.com/@furryservices"},
+            { type: "link", label: "TikTok", url: "https://www.tiktok.com/@furry_services_"},
+            { type: "link", label: "Instagram", url: "https://www.instagram.com/furry_services"},
             {
               type: "group",
               id: "mps",
               label: "mps",
               items: [
-                { label: "TruckersMP", url: "https://www.youtube.com/" },
-                { label: "HaulMP", url: "https://discord.com/" },
+                { type: "link", label: "TruckersMP", url: "https://truckersmp.com/vtc/71605" },
+                { type: "link", label: "HaulMP", url: "https://vtc.haulmp.com/Furryservices" },
               ],
             },
           ],
   },
-  { type: "link", label: "Staff", path: "sites/staff.html" },
+  {
+    type: "group",
+    id: "Staff",
+    label: "Staff",
+    items: [
+            { type: "link", label: "Current Staff", path: "sites/staff/staff.html" },
+            { type: "link", label: "Veteran Staff", path: "sites/staff/veteran.html" },
+          ],
+  },
+  {
+    type: "group",
+    id: "Events",
+    label: "Events",
+    items: [
+      {
+        type: "group",
+        id: "Upcoming",
+        label: "Upcoming Events",
+        items: [
+          { type: "link", label: "Our Events", url: "https://truckersmp.com/vtc/71605/events" },
+          { type: "link", label: "Attending Events", url: "https://truckersmp.com/vtc/71605/events/attending" },
+        ],
+      },
+      // { type: "link", label: "Current Events", path: "sites/events/current.html" },
+      // { type: "link", label: "Past Events", path: "sites/events/past.html" },
+          ],
+  },
   { type: "link", label: "News", path: "sites/news.html" },
+  { type: "link", label: "Picture Corner", path: "sites/picture_corner.html" }
 ];
 const logoUrl = new URL("pics/logos/Default no text.png", scriptUrl);
 const homeItem = navigationItems.find((item) => item.type === "link" && item.label === "Home");
@@ -33,6 +65,8 @@ const nav = document.createElement("nav");
 const navStage = document.createElement("div");
 const rootPanel = document.createElement("div");
 const rootEntries = [];
+const panelEntries = new WeakMap();
+const navigationStack = [];
 
 header.className = "site-header";
 brand.className = "brand";
@@ -57,96 +91,114 @@ function createLink(label, url, current = false) {
   return link;
 }
 
-function setGroupOpen(isOpen, groupButton, submenu, selectedIndex) {
-  navStage.classList.toggle("is-open", isOpen);
-  groupButton.setAttribute("aria-expanded", String(isOpen));
-  rootPanel.setAttribute("aria-hidden", String(isOpen));
-  rootPanel.inert = isOpen;
-  submenu.setAttribute("aria-hidden", String(!isOpen));
-  submenu.inert = !isOpen;
+function setGroupOpen(groupButton, submenu, parentPanel, siblingEntries, selectedIndex) {
+  groupButton.setAttribute("aria-expanded", "true");
+  parentPanel.setAttribute("aria-hidden", "true");
+  parentPanel.inert = true;
+  submenu.setAttribute("aria-hidden", "false");
+  submenu.inert = false;
 
-  rootEntries.forEach((entry, index) => {
-    entry.classList.toggle("nav-item-left", isOpen && index < selectedIndex);
-    entry.classList.toggle("nav-item-right", isOpen && index > selectedIndex);
-    entry.classList.toggle("nav-item-selected", isOpen && index === selectedIndex);
+  siblingEntries.forEach((entry, index) => {
+    entry.classList.toggle("nav-item-left", index < selectedIndex);
+    entry.classList.toggle("nav-item-right", index > selectedIndex);
+    entry.classList.toggle("nav-item-selected", index === selectedIndex);
   });
 
-  if (isOpen) {
-    submenu.querySelector(".nav-back").focus();
-  } else {
-    groupButton.focus();
-  }
+  navigationStack.push({ groupButton, submenu, parentPanel, siblingEntries });
+  submenu.classList.add("is-active");
+  submenu.querySelector(".nav-back").focus();
 }
 
-for (const item of navigationItems) {
-  if (item.type === "link") {
-    const url = new URL(item.path, siteRoot);
+function goBack() {
+  const current = navigationStack.pop();
+  if (!current) return;
+
+  current.groupButton.setAttribute("aria-expanded", "false");
+  current.submenu.classList.remove("is-active");
+  current.submenu.setAttribute("aria-hidden", "true");
+  current.submenu.inert = true;
+  current.parentPanel.setAttribute("aria-hidden", "false");
+  current.parentPanel.inert = false;
+  current.siblingEntries.forEach((entry) => {
+    entry.classList.remove("nav-item-left", "nav-item-right", "nav-item-selected");
+  });
+  current.groupButton.focus();
+}
+
+function renderItems(items, panel, isRoot = false) {
+  const entries = panelEntries.get(panel) || [];
+  panelEntries.set(panel, entries);
+
+  for (const item of items) {
     const entry = document.createElement("div");
     entry.className = "nav-item";
-    entry.append(createLink(item.label, url.href, window.location.pathname === url.pathname));
-    rootEntries.push(entry);
-    rootPanel.append(entry);
-    continue;
+
+    if (item.type !== "group") {
+      const url = item.url || new URL(item.path, siteRoot).href;
+      const link = createLink(item.label, url, isRoot && window.location.pathname === new URL(url).pathname);
+      if (item.url) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      entry.append(link);
+      panel.append(entry);
+      entries.push(entry);
+      continue;
+    }
+
+    const groupButton = document.createElement("button");
+    const arrow = document.createElement("span");
+    const submenu = document.createElement("div");
+    const backEntry = document.createElement("div");
+    const backButton = document.createElement("button");
+
+    entry.classList.add("nav-group-entry");
+    groupButton.className = "nav-link nav-group-button";
+    groupButton.type = "button";
+    groupButton.setAttribute("aria-expanded", "false");
+    groupButton.setAttribute("aria-controls", `nav-group-${item.id}`);
+    groupButton.append(document.createTextNode(item.label));
+    arrow.className = "nav-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = ">";
+    groupButton.append(arrow);
+
+    submenu.id = `nav-group-${item.id}`;
+    submenu.className = "nav-panel nav-submenu";
+    submenu.setAttribute("aria-label", `${item.label} links`);
+    submenu.setAttribute("aria-hidden", "true");
+    submenu.inert = true;
+
+    backEntry.className = "nav-item nav-back-entry";
+    backButton.className = "nav-link nav-back";
+    backButton.type = "button";
+    backButton.textContent = "Back";
+    backButton.addEventListener("click", goBack);
+    backEntry.append(backButton);
+    submenu.append(backEntry);
+    panelEntries.set(submenu, [backEntry]);
+
+    const selectedIndex = entries.length;
+    groupButton.addEventListener("click", () => setGroupOpen(groupButton, submenu, panel, entries, selectedIndex));
+    entry.append(groupButton);
+    panel.append(entry);
+    entries.push(entry);
+
+    navStage.append(submenu);
+    renderItems(item.items, submenu);
   }
-
-  const entry = document.createElement("div");
-  const groupButton = document.createElement("button");
-  const arrow = document.createElement("span");
-  const submenu = document.createElement("div");
-  const backButton = document.createElement("button");
-  const groupTitle = document.createElement("span");
-
-  entry.className = "nav-item nav-group-entry";
-  groupButton.className = "nav-link nav-group-button";
-  groupButton.type = "button";
-  groupButton.setAttribute("aria-expanded", "false");
-  groupButton.setAttribute("aria-controls", `nav-group-${item.id}`);
-  groupButton.append(document.createTextNode(item.label));
-  arrow.className = "nav-arrow";
-  arrow.setAttribute("aria-hidden", "true");
-  arrow.textContent = ">";
-  groupButton.append(arrow);
-
-  submenu.id = `nav-group-${item.id}`;
-  submenu.className = "nav-panel nav-submenu";
-  submenu.setAttribute("aria-label", `${item.label} links`);
-  submenu.setAttribute("aria-hidden", "true");
-  submenu.inert = true;
-
-  backButton.className = "nav-link nav-back";
-  backButton.type = "button";
-  backButton.textContent = "Back";
-  backButton.addEventListener("click", () => setGroupOpen(false, groupButton, submenu));
-
-  groupTitle.className = "nav-group-title";
-  groupTitle.textContent = item.label;
-  submenu.append(backButton, groupTitle);
-
-  for (const child of item.items) {
-    const link = createLink(child.label, child.url);
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    submenu.append(link);
-  }
-
-  const groupIndex = rootEntries.length;
-  groupButton.addEventListener("click", () => setGroupOpen(true, groupButton, submenu, groupIndex));
-  entry.append(groupButton);
-  rootEntries.push(entry);
-  rootPanel.append(entry);
-  navStage.append(submenu);
 }
 
+panelEntries.set(rootPanel, rootEntries);
+navStage.append(rootPanel);
+renderItems(navigationItems, rootPanel, true);
+
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && navStage.classList.contains("is-open")) {
-    const groupButton = rootPanel.querySelector(".nav-group-button");
-    const submenu = navStage.querySelector(".nav-submenu");
-    const groupIndex = rootEntries.findIndex((entry) => entry.contains(groupButton));
-    setGroupOpen(false, groupButton, submenu, groupIndex);
+  if (event.key === "Escape" && navigationStack.length > 0) {
+    goBack();
   }
 });
 
-navStage.append(rootPanel);
 nav.append(navStage);
 header.append(brand, nav);
 navigationHost.append(header);
