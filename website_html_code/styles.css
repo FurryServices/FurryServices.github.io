@@ -598,6 +598,43 @@ body {
   padding-top: 20px;
 }
 
+.team-panel {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: start;
+  gap: 14px;
+}
+
+.team-panel > .team-tabs {
+  grid-column: 1 / -1;
+}
+
+.team-role {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(35, 22, 38, 0.42);
+}
+
+.team-role-heading {
+  margin: 0;
+  color: var(--white);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.team-role .staff-empty {
+  margin: 12px 0 0;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 13px;
+}
+
+.team-role .staff-roster {
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+
 .staff-panel > .staff-empty,
 .team-panel > .staff-empty {
   padding: 16px 18px;
@@ -648,6 +685,19 @@ body {
   .team-tabs [role="tab"] {
     padding: 0 8px;
     font-size: 13px;
+  }
+
+  .team-panel {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .team-role .staff-roster {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .team-panel > .team-tabs {
+    grid-column: 1;
   }
 
   .staff-roster {

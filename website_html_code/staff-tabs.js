@@ -96,7 +96,9 @@ function renderCurrentStaff(container, data) {
   const assignedIds = new Set(data.currentHeads);
 
   for (const team of data.teams) {
-    for (const memberId of team.memberIds) assignedIds.add(memberId);
+    for (const memberIds of Object.values(team.roles)) {
+      for (const memberId of memberIds) assignedIds.add(memberId);
+    }
   }
 
   const viewTablist = createElement("div", "staff-tabs");
@@ -114,7 +116,7 @@ function renderCurrentStaff(container, data) {
   if (heads.length) {
     headsPanel.append(createRoster(heads));
   } else {
-    headsPanel.append(createElement("p", "staff-empty", "Current head roles have not been assigned yet."));
+    headsPanel.append(createElement("p", "staff-empty", "No member assigned to Current Heads yet."));
   }
 
   const unassignedMembers = data.currentMembers.filter((member) => !assignedIds.has(member.id));
@@ -132,12 +134,26 @@ function renderCurrentStaff(container, data) {
     const panelId = `team-${team.id}-panel`;
     const tab = createTabButton(tabId, team.label, panelId, index === 0);
     const panel = createTabPanel(panelId, tabId, "team-panel", index === 0);
-    const teamMembers = team.memberIds.map((memberId) => membersById.get(memberId)).filter(Boolean);
 
-    if (teamMembers.length) {
-      panel.append(createRoster(teamMembers));
-    } else {
-      panel.append(createElement("p", "staff-empty", "No members assigned to this team yet."));
+    for (const role of [
+      { id: "head", label: `Head ${team.label}` },
+      { id: "normal", label: team.label },
+      { id: "jr", label: `Jr.${team.label}` },
+    ]) {
+      const rolePanel = createElement("section", "team-role");
+      const heading = createElement("h3", "team-role-heading", role.label);
+      heading.id = `${team.id}-${role.id}-heading`;
+      rolePanel.setAttribute("aria-labelledby", heading.id);
+      rolePanel.append(heading);
+
+      const roleMembers = (team.roles[role.id] || []).map((memberId) => membersById.get(memberId)).filter(Boolean);
+      if (roleMembers.length) {
+        rolePanel.append(createRoster(roleMembers));
+      } else {
+        rolePanel.append(createElement("p", "staff-empty", `No member assigned to ${role.label} yet.`));
+      }
+
+      panel.append(rolePanel);
     }
 
     teamTablist.append(tab);
