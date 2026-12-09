@@ -35,6 +35,15 @@ const navigationItems = [
   },
   {
     type: "group",
+    id: "Manage",
+    label: "Manage",
+    permission: "admin",
+    items: [
+      { type: "notice", label: "Management tools will appear here." },
+    ],
+  },
+  {
+    type: "group",
     id: "Events",
     label: "Events",
     items: [
@@ -75,6 +84,7 @@ const rootPanel = document.createElement("div");
 const rootEntries = [];
 const panelEntries = new WeakMap();
 const navigationStack = [];
+const permissionControlledGroups = [];
 
 header.className = "site-header";
 brandGroup.className = "header-brand-group";
@@ -182,6 +192,16 @@ function renderItems(items, panel, isRoot = false) {
     const entry = document.createElement("div");
     entry.className = "nav-item";
 
+    if (item.type === "notice") {
+      const notice = document.createElement("span");
+      notice.className = "nav-notice";
+      notice.textContent = item.label;
+      entry.append(notice);
+      panel.append(entry);
+      entries.push(entry);
+      continue;
+    }
+
     if (item.type !== "group") {
       const url = item.url || new URL(item.path, siteRoot).href;
       const link = createLink(item.label, url, isCurrentPage(url));
@@ -203,6 +223,7 @@ function renderItems(items, panel, isRoot = false) {
 
     entry.classList.add("nav-group-entry");
     entry.dataset.groupId = item.id;
+    if (item.permission) entry.hidden = true;
     groupButton.className = "nav-link nav-group-button";
     groupButton.type = "button";
     groupButton.setAttribute("aria-expanded", "false");
@@ -233,9 +254,27 @@ function renderItems(items, panel, isRoot = false) {
     entry.append(groupButton);
     panel.append(entry);
     entries.push(entry);
+    if (item.permission) permissionControlledGroups.push({ item, entry, groupButton, submenu });
 
     navStage.append(submenu);
     renderItems(item.items, submenu);
+  }
+}
+
+function applyNavigationPermissions(claims = {}, firestorePermissions = {}) {
+  const permissions = Array.isArray(claims.permissions) ? claims.permissions : [];
+  const isAdmin = claims.admin === true
+    || claims.role === "admin"
+    || permissions.includes("admin")
+    || firestorePermissions["is admin"] === true;
+
+  for (const { item, entry, groupButton } of permissionControlledGroups) {
+    const allowed = isAdmin
+      || permissions.includes(item.permission)
+      || firestorePermissions[item.permission] === true;
+    entry.hidden = !allowed;
+    groupButton.inert = !allowed;
+    groupButton.setAttribute("aria-hidden", String(!allowed));
   }
 }
 
@@ -270,6 +309,10 @@ navigationHost.append(header, accountDialog);
 
 document.body.prepend(navigationHost);
 openCurrentGroup(navigationItems, rootPanel);
+applyNavigationPermissions();
+document.addEventListener("furry-auth-state", (event) => {
+  applyNavigationPermissions(event.detail?.claims || {}, event.detail?.firestorePermissions || {});
+});
 
 const accountScript = document.createElement("script");
 accountScript.type = "module";

@@ -77,14 +77,16 @@ function updateAccountButton(user) {
 }
 
 async function initializeAccount() {
-  const [appSdk, authSdk, storageSdk] = await Promise.all([
+  const [appSdk, authSdk, storageSdk, firestoreSdk] = await Promise.all([
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-app.js`),
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-auth.js`),
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-storage.js`),
+    import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-firestore.js`),
   ]);
   const app = appSdk.initializeApp(firebaseConfig);
   const auth = authSdk.getAuth(app);
   const storage = storageSdk.getStorage(app);
+  const database = firestoreSdk.getFirestore(app);
   let accountView = "summary";
 
   function createField(labelText, type, value = "", autocomplete = "") {
@@ -98,6 +100,10 @@ async function initializeAccount() {
     return { label, input };
   }
 
+  function renderAuthError(user, error) {
+    render(user, explainAuthError(error), user ? accountView : "summary");
+    if (!dialog.open) dialog.showModal();
+  }
   async function reauthenticateUser(user, currentPassword) {
     const providerIds = user.providerData.map((provider) => provider.providerId);
 
@@ -201,7 +207,7 @@ async function initializeAccount() {
             updateAccountButton(auth.currentUser);
             render(auth.currentUser, "Profile updated.", "settings");
           } catch (error) {
-            render(auth.currentUser, explainAuthError(error), "settings");
+            renderAuthError(auth.currentUser, error);
           }
         });
         profileSection.append(profileForm);
@@ -229,7 +235,7 @@ async function initializeAccount() {
             await authSdk.verifyBeforeUpdateEmail(auth.currentUser, nextEmail);
             render(auth.currentUser, `Check ${nextEmail} to verify the new email address.`, "settings");
           } catch (error) {
-            render(auth.currentUser, explainAuthError(error), "settings");
+            renderAuthError(auth.currentUser, error);
           }
         });
         emailSection.append(emailForm);
@@ -252,7 +258,7 @@ async function initializeAccount() {
               await authSdk.updatePassword(auth.currentUser, newPassword.input.value);
               render(auth.currentUser, "Password updated.", "settings");
             } catch (error) {
-              render(auth.currentUser, explainAuthError(error), "settings");
+              renderAuthError(auth.currentUser, error);
             }
           });
           passwordSection.append(passwordForm);
@@ -270,7 +276,7 @@ async function initializeAccount() {
           try {
             await authSdk.signOut(auth);
           } catch (error) {
-            render(user, explainAuthError(error));
+            renderAuthError(user, error);
           }
         });
         content.append(signOutButton);
@@ -295,7 +301,7 @@ async function initializeAccount() {
           try {
             await action();
           } catch (error) {
-            render(null, explainAuthError(error));
+            renderAuthError(null, error);
           }
         });
         providerList.append(providerButton);
@@ -333,7 +339,7 @@ async function initializeAccount() {
         try {
           await authSdk.signInWithEmailAndPassword(auth, emailInput.value.trim(), passwordInput.value);
         } catch (error) {
-          render(null, explainAuthError(error));
+          renderAuthError(null, error);
         }
       });
       content.append(emailForm);
@@ -344,7 +350,7 @@ async function initializeAccount() {
         try {
           await authSdk.createUserWithEmailAndPassword(auth, emailInput.value.trim(), passwordInput.value);
         } catch (error) {
-          render(null, explainAuthError(error));
+          renderAuthError(null, error);
         }
       });
       content.append(createButton);
@@ -358,9 +364,35 @@ async function initializeAccount() {
     dialog.replaceChildren(content);
   }
 
-  authSdk.onAuthStateChanged(auth, (user) => {
+  authSdk.onAuthStateChanged(auth, async (user) => {
     updateAccountButton(user);
     render(user);
+
+    let claims = {};
+    let firestorePermissions = {};
+    if (user) {
+      try {
+        claims = (await user.getIdTokenResult()).claims;
+      } catch {
+        claims = {};
+      }
+
+      try {
+        const profileSnapshot = await firestoreSdk.getDoc(
+          firestoreSdk.doc(database, "users", user.uid),
+        );
+        const profilePermissions = profileSnapshot.exists() ? profileSnapshot.data().permissions : null;
+        if (profilePermissions && typeof profilePermissions === "object" && !Array.isArray(profilePermissions)) {
+          firestorePermissions = profilePermissions;
+        }
+      } catch {
+        firestorePermissions = {};
+      }
+    }
+
+    document.dispatchEvent(new CustomEvent("furry-auth-state", {
+      detail: { user, claims, firestorePermissions },
+    }));
   });
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();

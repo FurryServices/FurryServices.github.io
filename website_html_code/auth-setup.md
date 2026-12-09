@@ -23,3 +23,13 @@ service firebase.storage {
 ```
 
 The site uses Firebase Authentication for identity and Firebase Storage for uploaded profile photos. It does not create Firestore profile documents yet.
+
+## Admin Navigation
+
+The Manage navbar group is shown when the Firebase ID token contains `admin: true`, `role: "admin"`, or `permissions: ["admin"]`. Grant claims only from a trusted server environment using the Firebase Admin SDK, for example:
+
+```js
+await getAuth().setCustomUserClaims(uid, { admin: true });
+```
+
+The user must sign in again or refresh their ID token before the menu updates. Hiding a menu item is only a UI convenience; protect every management page and Firestore operation with Firebase Security Rules or trusted server checks as well.
