@@ -1091,6 +1091,255 @@ body {
   font-weight: 400;
 }
 
+.manage-content {
+  width: min(100% - 48px, 1180px);
+  margin: 0 auto;
+  padding: 28px 0 56px;
+  color: var(--white);
+  font-family: "Trebuchet MS", sans-serif;
+}
+
+.manage-status {
+  min-height: 20px;
+  margin: 0 0 16px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 14px;
+}
+
+.manage-status.is-error {
+  color: #ffd1d1;
+}
+
+.manage-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.15fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.manage-panel {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(35, 22, 38, 0.5);
+}
+
+.manage-panel > h2 {
+  margin: 0 0 16px;
+  color: var(--white);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.manage-form {
+  display: grid;
+  gap: 14px;
+}
+
+.manage-permissions {
+  display: grid;
+  gap: 12px;
+}
+
+.manage-permission-group {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+}
+
+.manage-permission-group legend {
+  padding: 0 4px;
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.manage-permission-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 13px;
+}
+
+.manage-permission-option input {
+  width: 16px;
+  height: 16px;
+  accent-color: #c9a4b5;
+}
+
+.manage-user-list {
+  display: grid;
+  gap: 10px;
+}
+
+.managed-user-card {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  background: rgba(10, 8, 14, 0.24);
+}
+
+.managed-user-summary {
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  color: var(--white);
+  cursor: pointer;
+}
+
+.managed-user-summary small {
+  color: rgba(255, 255, 255, 0.68);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.managed-user-card[open] > .manage-form {
+  padding: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.manage-delete {
+  border-color: rgba(255, 150, 150, 0.55);
+  color: #ffd1d1;
+}
+
+.admin-chat {
+  display: grid;
+  grid-template-rows: auto minmax(220px, 1fr) auto;
+  gap: 12px;
+  min-height: min(64svh, 680px);
+}
+
+.admin-chat-status {
+  min-height: 18px;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 13px;
+}
+
+.admin-chat-feed {
+  display: flex;
+  min-height: 220px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(18, 14, 24, 0.42);
+}
+
+.admin-chat-message {
+  max-width: min(82%, 760px);
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.admin-chat-message-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+  margin-bottom: 5px;
+}
+
+.admin-chat-message-heading strong {
+  color: var(--white);
+  font-size: 13px;
+}
+
+.admin-chat-message-heading time {
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 11px;
+}
+
+.admin-chat-message-text {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.admin-chat-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.admin-chat-input {
+  min-height: 64px;
+  max-height: 180px;
+  resize: vertical;
+}
+
+.admin-chat-send {
+  min-width: 84px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--white);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-chat-send:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+@media (max-width: 700px) {
+  .admin-chat-message {
+    max-width: 96%;
+  }
+
+  .admin-chat-form {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-chat-send {
+    justify-self: end;
+  }
+}
+
+@media (max-width: 800px) {
+  .manage-content {
+    width: calc(100% - 40px);
+    padding-top: 20px;
+  }
+
+  .manage-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .managed-user-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .managed-user-summary small {
+    text-align: left;
+  }
+}
+
 @media (max-width: 700px) {
   .staff-directory {
     width: calc(100% - 40px);

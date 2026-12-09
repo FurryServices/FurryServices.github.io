@@ -37,9 +37,9 @@ const navigationItems = [
     type: "group",
     id: "Manage",
     label: "Manage",
-    permission: "admin",
+    permission: "Team.AdminChat",
     items: [
-      { type: "notice", label: "Management tools will appear here." },
+      { type: "link", label: "Admin Chat", path: "sites/manage.html" },
     ],
   },
   {
@@ -267,11 +267,14 @@ function applyNavigationPermissions(claims = {}, firestorePermissions = {}) {
     || claims.role === "admin"
     || permissions.includes("admin")
     || firestorePermissions["is admin"] === true;
+  const hasPermission = (source, permissionPath) => permissionPath
+    .split(".")
+    .reduce((value, key) => value && typeof value === "object" ? value[key] : undefined, source) === true;
 
   for (const { item, entry, groupButton } of permissionControlledGroups) {
     const allowed = isAdmin
       || permissions.includes(item.permission)
-      || firestorePermissions[item.permission] === true;
+      || hasPermission(firestorePermissions, item.permission);
     entry.hidden = !allowed;
     groupButton.inert = !allowed;
     groupButton.setAttribute("aria-hidden", String(!allowed));
@@ -288,8 +291,11 @@ function openCurrentGroup(items, panel) {
   const groupButton = entry?.querySelector(".nav-group-button");
   const submenu = document.getElementById(`nav-group-${group.id}`);
   if (!entry || !groupButton || !submenu) return;
+  if (entry.hidden) return;
 
-  setGroupOpen(groupButton, submenu, panel, entries, selectedIndex, false);
+  if (groupButton.getAttribute("aria-expanded") !== "true") {
+    setGroupOpen(groupButton, submenu, panel, entries, selectedIndex, false);
+  }
   openCurrentGroup(group.items, submenu);
 }
 
@@ -312,6 +318,7 @@ openCurrentGroup(navigationItems, rootPanel);
 applyNavigationPermissions();
 document.addEventListener("furry-auth-state", (event) => {
   applyNavigationPermissions(event.detail?.claims || {}, event.detail?.firestorePermissions || {});
+  openCurrentGroup(navigationItems, rootPanel);
 });
 
 const accountScript = document.createElement("script");

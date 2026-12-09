@@ -5,6 +5,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function profileIsAdmin() {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return signedIn()
+        && exists(userPath)
+        && get(userPath).data.get('permissions', {}).get('is admin', false) == true;
+    }
+
     function isAdmin() {
       return signedIn() && (
         request.auth.token.get('admin', false) == true ||
@@ -12,7 +19,16 @@ service cloud.firestore {
         (
           request.auth.token.get('permissions', []) is list &&
           request.auth.token.get('permissions', []).hasAny(['admin'])
-        )
+        ) || profileIsAdmin()
+      );
+    }
+
+    function canUseAdminChat() {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isAdmin() || (
+        signedIn()
+        && exists(userPath)
+        && get(userPath).data.get('permissions', {}).get('Team', {}).get('AdminChat', false) == true
       );
     }
 
@@ -41,6 +57,21 @@ service cloud.firestore {
     match /posts/{postId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
+    }
+
+    match /admin_chat/{messageId} {
+      allow read: if canUseAdminChat();
+      allow create: if canUseAdminChat()
+        && request.resource.data.keys().hasOnly(['text', 'senderId', 'senderName', 'createdAt'])
+        && request.resource.data.keys().hasAll(['text', 'senderId', 'senderName', 'createdAt'])
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.senderName is string
+        && request.resource.data.senderName.size() <= 80
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
 
     match /{document=**} {

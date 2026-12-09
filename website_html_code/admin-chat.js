@@ -1,0 +1,148 @@
+import { getApp, getApps, initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getFirestore,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const container = document.querySelector("[data-admin-chat]");
+const maxMessageLength = 2000;
+
+function element(tagName, className, text) {
+  const node = document.createElement(tagName);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function showAccessMessage(message) {
+  container.replaceChildren(element("p", "staff-empty", message));
+}
+
+function isAdmin(user, claims, permissions) {
+  const claimedAdmin = claims.admin === true
+    || claims.role === "admin"
+    || (Array.isArray(claims.permissions) && claims.permissions.includes("admin"));
+  const chatPermission = claims.permissions?.Team?.AdminChat === true
+    || (Array.isArray(claims.permissions) && claims.permissions.includes("Team.AdminChat"))
+    || permissions?.Team?.AdminChat === true;
+  return claimedAdmin || permissions?.["is admin"] === true || chatPermission;
+}
+
+function renderMessage(message) {
+  const card = element("article", "admin-chat-message");
+  const heading = element("div", "admin-chat-message-heading");
+  const sender = element("strong", "", message.senderName || "Admin");
+  const time = element("time", "");
+
+  if (message.createdAt?.toDate) {
+    const date = message.createdAt.toDate();
+    time.dateTime = date.toISOString();
+    time.textContent = date.toLocaleString();
+  } else {
+    time.textContent = "Sending…";
+  }
+
+  heading.append(sender, time);
+  card.append(heading, element("p", "admin-chat-message-text", message.text));
+  return card;
+}
+
+function mountChat(user, profile) {
+  const chat = element("section", "admin-chat");
+  const status = element("p", "admin-chat-status");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  status.textContent = "Connected to Admin Chat.";
+
+  const feed = element("div", "admin-chat-feed");
+  feed.setAttribute("role", "log");
+  feed.setAttribute("aria-label", "Admin chat messages");
+  feed.setAttribute("aria-live", "polite");
+  feed.setAttribute("aria-relevant", "additions");
+
+  const form = element("form", "admin-chat-form");
+  const input = element("textarea", "admin-chat-input");
+  input.name = "message";
+  input.rows = 2;
+  input.maxLength = maxMessageLength;
+  input.placeholder = "Write a message to the Admins…";
+  input.setAttribute("aria-label", "Chat message");
+  input.required = true;
+
+  const send = element("button", "admin-chat-send", "Send");
+  send.type = "submit";
+  form.append(input, send);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+
+    send.disabled = true;
+    status.textContent = "Sending message…";
+    try {
+      await addDoc(collection(db, "admin_chat"), {
+        text,
+        senderId: user.uid,
+        senderName: profile.name || profile.displayName || user.displayName || "Admin",
+        createdAt: serverTimestamp(),
+      });
+      input.value = "";
+      status.textContent = "Message sent.";
+      input.focus();
+    } catch {
+      status.textContent = "Could not send. Check that the Admin Chat rules are published.";
+    } finally {
+      send.disabled = false;
+    }
+  });
+
+  chat.append(status, feed, form);
+  container.replaceChildren(chat);
+
+  const messagesQuery = query(collection(db, "admin_chat"), orderBy("createdAt", "asc"), limit(100));
+  onSnapshot(messagesQuery, (snapshot) => {
+    feed.replaceChildren(...snapshot.docs.map((messageDoc) => renderMessage(messageDoc.data())));
+    feed.scrollTop = feed.scrollHeight;
+  }, () => {
+    feed.replaceChildren();
+    status.textContent = "Could not load messages. Check that the Admin Chat rules are published.";
+  });
+}
+
+onAuthStateChanged(auth, async (user) => {
+  if (!user) {
+    showAccessMessage("Sign in with an Admin account to access Admin Chat.");
+    return;
+  }
+
+  try {
+    const [token, profileSnapshot] = await Promise.all([
+      user.getIdTokenResult(),
+      getDoc(doc(db, "users", user.uid)),
+    ]);
+    const permissions = profileSnapshot.exists() ? profileSnapshot.data().permissions : {};
+
+    if (!isAdmin(user, token.claims, permissions)) {
+      showAccessMessage("Admin permission is required to view Admin Chat.");
+      return;
+    }
+
+    const profile = profileSnapshot.exists() ? profileSnapshot.data() : {};
+    mountChat(user, profile);
+  } catch {
+    showAccessMessage("Could not verify Admin access. Check your profile permissions and Firestore rules.");
+  }
+});

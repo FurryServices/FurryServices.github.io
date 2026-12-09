@@ -34,6 +34,7 @@ function explainAuthError(error) {
     "storage/quota-exceeded": "Firebase Storage is over quota.",
     "account/invalid-avatar-type": "Choose a PNG, JPEG, GIF, or WebP image.",
     "account/avatar-too-large": "Choose an image smaller than 5 MB.",
+    "account/invalid-username": "Username must be 3–32 letters, numbers, dots, underscores, or hyphens.",
   };
   return messages[error.code] || `Sign-in failed (${error.code || "unknown error"}).`;
 }
@@ -49,6 +50,14 @@ function makeInitialsAvatar(name, className = "account-avatar account-avatar-fal
   const fallback = element("span", className, initials || "?");
   fallback.setAttribute("aria-hidden", "true");
   return fallback;
+}
+
+function usernameAuthEmail(value) {
+  const username = String(value || "").trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
+    throw Object.assign(new Error(), { code: "account/invalid-username" });
+  }
+  return `${username}@username.furryservices.invalid`;
 }
 
 function updateAccountButton(user) {
@@ -216,7 +225,8 @@ async function initializeAccount() {
         const emailSection = element("section", "account-settings-section");
         emailSection.append(element("h3", "", "Email address"));
         const emailForm = element("form", "account-email-form");
-        const email = createField("New email", "email", user.email, "email");
+        const isUsernameAccount = user.email?.endsWith("@username.furryservices.invalid");
+        const email = createField(isUsernameAccount ? "Add email" : "New email", "email", isUsernameAccount ? "" : user.email, "email");
         emailForm.append(email.label);
         const hasPasswordProvider = user.providerData.some((provider) => provider.providerId === "password");
         const emailCurrentPassword = hasPasswordProvider
@@ -354,6 +364,41 @@ async function initializeAccount() {
         }
       });
       content.append(createButton);
+            const usernameDetails = element("details", "account-username-login");
+            usernameDetails.append(element("summary", "", "Sign in with username"));
+            const usernameForm = element("form", "account-email-form");
+            const usernameLabel = element("label", "account-field", "Username");
+            const usernameInput = element("input", "account-input");
+            usernameInput.type = "text";
+            usernameInput.autocomplete = "username";
+            usernameInput.pattern = "[A-Za-z0-9][A-Za-z0-9._-]{2,31}";
+            usernameInput.minLength = 3;
+            usernameInput.maxLength = 32;
+            usernameInput.required = true;
+            usernameLabel.append(usernameInput);
+
+            const usernamePasswordLabel = element("label", "account-field", "Password");
+            const usernamePassword = element("input", "account-input");
+            usernamePassword.type = "password";
+            usernamePassword.autocomplete = "current-password";
+            usernamePassword.minLength = 6;
+            usernamePassword.required = true;
+            usernamePasswordLabel.append(usernamePassword);
+
+            const usernameSubmit = button("Sign in with username");
+            usernameSubmit.type = "submit";
+            usernameForm.append(usernameLabel, usernamePasswordLabel, usernameSubmit);
+            usernameForm.addEventListener("submit", async (event) => {
+              event.preventDefault();
+              try {
+                const loginEmail = usernameAuthEmail(usernameInput.value);
+                await authSdk.signInWithEmailAndPassword(auth, loginEmail, usernamePassword.value);
+              } catch (error) {
+                renderAuthError(null, explainAuthError(error));
+              }
+            });
+            usernameDetails.append(usernameForm);
+            content.append(usernameDetails);
       if (message) content.append(feedback);
     }
 
