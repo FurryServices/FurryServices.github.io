@@ -58,6 +58,14 @@ const logoUrl = new URL("pics/logos/Default no text.png", scriptUrl);
 const homeItem = navigationItems.find((item) => item.type === "link" && item.label === "Home");
 const navigationHost = document.createElement("div");
 const header = document.createElement("header");
+const brandGroup = document.createElement("div");
+const accountButton = document.createElement("button");
+const accountSilhouette = document.createElement("span");
+const accountDialog = document.createElement("dialog");
+const accountForm = document.createElement("form");
+const accountTitle = document.createElement("h2");
+const accountMessage = document.createElement("p");
+const accountClose = document.createElement("button");
 const brand = document.createElement("a");
 const brandImage = document.createElement("img");
 const brandName = document.createElement("span");
@@ -69,6 +77,29 @@ const panelEntries = new WeakMap();
 const navigationStack = [];
 
 header.className = "site-header";
+brandGroup.className = "header-brand-group";
+accountButton.className = "account-button";
+accountButton.id = "account-button";
+accountButton.type = "button";
+accountButton.setAttribute("aria-label", "Account information");
+accountButton.setAttribute("aria-haspopup", "dialog");
+accountButton.title = "Account";
+accountSilhouette.className = "account-silhouette";
+accountSilhouette.setAttribute("aria-hidden", "true");
+accountButton.append(accountSilhouette);
+accountDialog.className = "account-dialog";
+accountDialog.id = "account-dialog";
+accountDialog.setAttribute("aria-labelledby", "account-dialog-title");
+accountForm.method = "dialog";
+accountTitle.id = "account-dialog-title";
+accountTitle.textContent = "Account";
+accountMessage.textContent = "Connecting to Firebase Authentication...";
+accountClose.className = "account-close";
+accountClose.type = "submit";
+accountClose.textContent = "Close";
+accountForm.append(accountTitle, accountMessage, accountClose);
+accountDialog.append(accountForm);
+accountButton.addEventListener("click", () => accountDialog.showModal());
 brand.className = "brand";
 brand.href = new URL(homeItem.path, siteRoot).href;
 brand.setAttribute("aria-label", "Furry Services home");
@@ -77,6 +108,7 @@ brandImage.alt = "";
 brandImage.setAttribute("aria-hidden", "true");
 brandName.textContent = "/:\\ Furry Services";
 brand.append(brandImage, brandName);
+brandGroup.append(accountButton, brand);
 
 nav.setAttribute("aria-label", "Main navigation");
 navStage.className = "nav-stage";
@@ -233,8 +265,13 @@ document.addEventListener("keydown", (event) => {
 });
 
 nav.append(navStage);
-header.append(brand, nav);
-navigationHost.append(header);
+header.append(brandGroup, nav);
+navigationHost.append(header, accountDialog);
 
 document.body.prepend(navigationHost);
 openCurrentGroup(navigationItems, rootPanel);
+
+const accountScript = document.createElement("script");
+accountScript.type = "module";
+accountScript.src = new URL("account.js", scriptUrl).href;
+document.body.append(accountScript);
