@@ -29,8 +29,8 @@ const navigationItems = [
     id: "Staff",
     label: "Staff",
     items: [
-            { type: "link", label: "Current Staff", path: "sites/staff/staff.html" },
-            { type: "link", label: "Veteran Staff", path: "sites/staff/veteran.html" },
+            { type: "link", label: "Current Staff", path: "sites/Staff/staff.html" },
+            { type: "link", label: "Veteran Staff", path: "sites/Staff/veteran.html" },
           ],
   },
   {
