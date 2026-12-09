@@ -47,7 +47,7 @@ const navigationItems = [
           { type: "link", label: "Attending Events", url: "https://truckersmp.com/vtc/71605/events/attending" },
         ],
       },
-      // { type: "link", label: "Current Events", path: "sites/events/current.html" },
+      //{ type: "link", label: "Current Events", path: "sites/events/current.html" },
       // { type: "link", label: "Past Events", path: "sites/events/past.html" },
           ],
   },
@@ -91,7 +91,24 @@ function createLink(label, url, current = false) {
   return link;
 }
 
-function setGroupOpen(groupButton, submenu, parentPanel, siblingEntries, selectedIndex) {
+function normalizedPath(pathname) {
+  return pathname.replace(/\/+$/, "") || "/";
+}
+
+function isCurrentPage(url) {
+  const target = new URL(url, siteRoot);
+  return target.origin === window.location.origin
+    && normalizedPath(target.pathname) === normalizedPath(window.location.pathname);
+}
+
+function containsCurrentPage(items) {
+  return items.some((item) => {
+    if (item.type === "group") return containsCurrentPage(item.items);
+    return Boolean(item.path) && isCurrentPage(new URL(item.path, siteRoot));
+  });
+}
+
+function setGroupOpen(groupButton, submenu, parentPanel, siblingEntries, selectedIndex, moveFocus = true) {
   groupButton.setAttribute("aria-expanded", "true");
   parentPanel.setAttribute("aria-hidden", "true");
   parentPanel.inert = true;
@@ -106,7 +123,7 @@ function setGroupOpen(groupButton, submenu, parentPanel, siblingEntries, selecte
 
   navigationStack.push({ groupButton, submenu, parentPanel, siblingEntries });
   submenu.classList.add("is-active");
-  submenu.querySelector(".nav-back").focus();
+  if (moveFocus) submenu.querySelector(".nav-back").focus();
 }
 
 function goBack() {
@@ -135,7 +152,7 @@ function renderItems(items, panel, isRoot = false) {
 
     if (item.type !== "group") {
       const url = item.url || new URL(item.path, siteRoot).href;
-      const link = createLink(item.label, url, isRoot && window.location.pathname === new URL(url).pathname);
+      const link = createLink(item.label, url, isCurrentPage(url));
       if (item.url) {
         link.target = "_blank";
         link.rel = "noopener noreferrer";
@@ -153,6 +170,7 @@ function renderItems(items, panel, isRoot = false) {
     const backButton = document.createElement("button");
 
     entry.classList.add("nav-group-entry");
+    entry.dataset.groupId = item.id;
     groupButton.className = "nav-link nav-group-button";
     groupButton.type = "button";
     groupButton.setAttribute("aria-expanded", "false");
@@ -189,6 +207,21 @@ function renderItems(items, panel, isRoot = false) {
   }
 }
 
+function openCurrentGroup(items, panel) {
+  const group = items.find((item) => item.type === "group" && containsCurrentPage(item.items));
+  if (!group) return;
+
+  const entries = panelEntries.get(panel) || [];
+  const entry = entries.find((candidate) => candidate.dataset.groupId === group.id);
+  const selectedIndex = entries.indexOf(entry);
+  const groupButton = entry?.querySelector(".nav-group-button");
+  const submenu = document.getElementById(`nav-group-${group.id}`);
+  if (!entry || !groupButton || !submenu) return;
+
+  setGroupOpen(groupButton, submenu, panel, entries, selectedIndex, false);
+  openCurrentGroup(group.items, submenu);
+}
+
 panelEntries.set(rootPanel, rootEntries);
 navStage.append(rootPanel);
 renderItems(navigationItems, rootPanel, true);
@@ -204,3 +237,4 @@ header.append(brand, nav);
 navigationHost.append(header);
 
 document.body.prepend(navigationHost);
+openCurrentGroup(navigationItems, rootPanel);
