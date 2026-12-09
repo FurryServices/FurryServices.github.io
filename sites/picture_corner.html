@@ -3,13 +3,34 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#f5f4ef">
-  <meta name="description" content="Welcome to Furry Services.">
-  <title>/:\ Furry Services</title>
+  <meta name="theme-color" content="#211532">
+  <meta name="description" content="Photos from Furry Services convoys and community moments.">
+  <title>Picture Corner | /:\ Furry Services</title>
   <link rel="icon" href="../website_html_code/pics/logos/Default.png" type="image/png">
   <link rel="stylesheet" href="../website_html_code/styles.css">
 </head>
 <body>
-</body>
+<body class="picture-corner-page">
+  <main class="picture-corner-main">
+    <header class="picture-corner-heading">
+      <p class="directory-kicker">Moments from the road</p>
+      <h1>Picture Corner</h1>
+    </header>
+    <section class="picture-viewer" aria-label="Furry Services photo gallery">
+      <div class="picture-stage">
+        <img id="gallery-image" alt="" decoding="async">
+        <button class="picture-nav-button picture-previous" type="button" aria-label="Previous photo">
+          <span aria-hidden="true">&#8592;</span>
+        </button>
+        <button class="picture-nav-button picture-next" type="button" aria-label="Next photo">
+          <span aria-hidden="true">&#8594;</span>
+        </button>
+      </div>
+      <div class="picture-controls">
+        <button id="gallery-toggle" class="picture-toggle" type="button" aria-pressed="false">Pause</button>
+        <p id="gallery-position" aria-live="polite" aria-atomic="true">Loading photos...</p>
+      </div>
+    </section>
+  </main>
   <script src="../website_html_code/nav.js" defer></script>
-</html>
+  <script src="../website_html_code/picture-corner.js" defer></script>
