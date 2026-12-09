@@ -24,9 +24,16 @@ function explainAuthError(error) {
     "auth/popup-blocked": "The sign-in popup was blocked. Allow popups and try again.",
     "auth/popup-closed-by-user": "The sign-in window was closed before finishing.",
     "auth/email-already-in-use": "An account already uses this email. Try signing in instead.",
+    "auth/current-password-required": "Enter your current password to confirm this change.",
+    "auth/requires-recent-login": "Please sign in again before changing your email or password.",
+    "auth/wrong-password": "The current password was not accepted.",
     "auth/invalid-credential": "That email or password was not accepted.",
     "auth/weak-password": "Choose a password with at least 6 characters.",
     "auth/invalid-email": "Enter a valid email address.",
+    "storage/unauthorized": "Firebase Storage rejected this upload. Check the avatar Storage rules.",
+    "storage/quota-exceeded": "Firebase Storage is over quota.",
+    "account/invalid-avatar-type": "Choose a PNG, JPEG, GIF, or WebP image.",
+    "account/avatar-too-large": "Choose an image smaller than 5 MB.",
   };
   return messages[error.code] || `Sign-in failed (${error.code || "unknown error"}).`;
 }
@@ -70,14 +77,57 @@ function updateAccountButton(user) {
 }
 
 async function initializeAccount() {
-  const [appSdk, authSdk] = await Promise.all([
+  const [appSdk, authSdk, storageSdk] = await Promise.all([
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-app.js`),
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-auth.js`),
+    import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-storage.js`),
   ]);
   const app = appSdk.initializeApp(firebaseConfig);
   const auth = authSdk.getAuth(app);
+  const storage = storageSdk.getStorage(app);
+  let accountView = "summary";
 
-  function render(user, message = "") {
+  function createField(labelText, type, value = "", autocomplete = "") {
+    const label = element("label", "account-field", labelText);
+    const input = element("input", "account-input");
+    input.type = type;
+    input.value = value || "";
+    input.required = true;
+    if (autocomplete) input.autocomplete = autocomplete;
+    label.append(input);
+    return { label, input };
+  }
+
+  async function reauthenticateUser(user, currentPassword) {
+    const providerIds = user.providerData.map((provider) => provider.providerId);
+
+    if (providerIds.includes("password")) {
+      if (!currentPassword) throw Object.assign(new Error(), { code: "auth/current-password-required" });
+      const credential = authSdk.EmailAuthProvider.credential(user.email, currentPassword);
+      await authSdk.reauthenticateWithCredential(user, credential);
+      return;
+    }
+
+    if (providerIds.includes("google.com")) {
+      await authSdk.reauthenticateWithPopup(user, new authSdk.GoogleAuthProvider());
+      return;
+    }
+
+    if (providerIds.includes("github.com")) {
+      await authSdk.reauthenticateWithPopup(user, new authSdk.GithubAuthProvider());
+      return;
+    }
+
+    if (discordProviderId && providerIds.includes(discordProviderId)) {
+      await authSdk.reauthenticateWithPopup(user, new authSdk.OAuthProvider(discordProviderId));
+      return;
+    }
+
+    throw Object.assign(new Error(), { code: "auth/requires-recent-login" });
+  }
+
+  function render(user, message = "", view = "summary") {
+    accountView = user ? view : "summary";
     const content = element("div", "account-dialog-content");
     const title = element("h2", "", "Account");
     content.append(title);
@@ -103,16 +153,128 @@ async function initializeAccount() {
       }
       identity.append(identityLabel);
       content.append(identity);
-      if (message) content.append(feedback);
-      const signOutButton = button("Sign out");
-      signOutButton.addEventListener("click", async () => {
-        try {
-          await authSdk.signOut(auth);
-        } catch (error) {
-          render(user, explainAuthError(error));
+
+      if (view === "settings") {
+        const backButton = button("Back to account", "account-action");
+        backButton.addEventListener("click", () => render(user, message));
+        content.append(backButton);
+
+        const profileSection = element("section", "account-settings-section");
+        profileSection.append(element("h3", "", "Profile"));
+        const profileForm = element("form", "account-email-form");
+        const displayName = createField("Display name", "text", user.displayName, "name");
+        const photoUrl = createField("Profile photo URL", "url", user.photoURL, "url");
+        const uploadLabel = element("label", "account-field", "Upload profile photo");
+        const uploadInput = element("input", "account-input account-file-input");
+        uploadInput.type = "file";
+        uploadInput.accept = "image/png,image/jpeg,image/gif,image/webp";
+        uploadLabel.append(uploadInput);
+        const saveProfile = button("Save profile");
+        saveProfile.type = "submit";
+        profileForm.append(displayName.label, photoUrl.label, uploadLabel);
+        profileForm.append(element("p", "account-help", "Use a photo URL or upload a PNG, JPEG, GIF, or WebP under 5 MB."));
+        profileForm.append(saveProfile);
+        profileForm.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          try {
+            let nextPhotoUrl = photoUrl.input.value.trim() || null;
+            const file = uploadInput.files?.[0];
+
+            if (file) {
+              const acceptedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+              if (!acceptedTypes.includes(file.type)) {
+                throw Object.assign(new Error(), { code: "account/invalid-avatar-type" });
+              }
+              if (file.size > 5 * 1024 * 1024) {
+                throw Object.assign(new Error(), { code: "account/avatar-too-large" });
+              }
+
+              const avatarRef = storageSdk.ref(storage, `avatars/${auth.currentUser.uid}/profile`);
+              const uploadedAvatar = await storageSdk.uploadBytes(avatarRef, file, { contentType: file.type });
+              nextPhotoUrl = await storageSdk.getDownloadURL(uploadedAvatar.ref);
+            }
+
+            await authSdk.updateProfile(auth.currentUser, {
+              displayName: displayName.input.value.trim(),
+              photoURL: nextPhotoUrl,
+            });
+            updateAccountButton(auth.currentUser);
+            render(auth.currentUser, "Profile updated.", "settings");
+          } catch (error) {
+            render(auth.currentUser, explainAuthError(error), "settings");
+          }
+        });
+        profileSection.append(profileForm);
+        content.append(profileSection);
+
+        const emailSection = element("section", "account-settings-section");
+        emailSection.append(element("h3", "", "Email address"));
+        const emailForm = element("form", "account-email-form");
+        const email = createField("New email", "email", user.email, "email");
+        emailForm.append(email.label);
+        const hasPasswordProvider = user.providerData.some((provider) => provider.providerId === "password");
+        const emailCurrentPassword = hasPasswordProvider
+          ? createField("Current password", "password", "", "current-password")
+          : null;
+        if (emailCurrentPassword) emailForm.append(emailCurrentPassword.label);
+        const saveEmail = button("Update email");
+        saveEmail.type = "submit";
+        emailForm.append(saveEmail);
+        emailForm.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const nextEmail = email.input.value.trim();
+          if (nextEmail === user.email) return;
+          try {
+            await reauthenticateUser(auth.currentUser, emailCurrentPassword?.input.value);
+            await authSdk.verifyBeforeUpdateEmail(auth.currentUser, nextEmail);
+            render(auth.currentUser, `Check ${nextEmail} to verify the new email address.`, "settings");
+          } catch (error) {
+            render(auth.currentUser, explainAuthError(error), "settings");
+          }
+        });
+        emailSection.append(emailForm);
+        content.append(emailSection);
+
+        const passwordSection = element("section", "account-settings-section");
+        passwordSection.append(element("h3", "", "Password"));
+        if (hasPasswordProvider) {
+          const passwordForm = element("form", "account-email-form");
+          const currentPassword = createField("Current password", "password", "", "current-password");
+          const newPassword = createField("New password", "password", "", "new-password");
+          newPassword.input.minLength = 6;
+          const savePassword = button("Change password");
+          savePassword.type = "submit";
+          passwordForm.append(currentPassword.label, newPassword.label, savePassword);
+          passwordForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            try {
+              await reauthenticateUser(auth.currentUser, currentPassword.input.value);
+              await authSdk.updatePassword(auth.currentUser, newPassword.input.value);
+              render(auth.currentUser, "Password updated.", "settings");
+            } catch (error) {
+              render(auth.currentUser, explainAuthError(error), "settings");
+            }
+          });
+          passwordSection.append(passwordForm);
+        } else {
+          passwordSection.append(element("p", "account-feedback", "Your password is managed by your sign-in provider."));
         }
-      });
-      content.append(signOutButton);
+        content.append(passwordSection);
+      } else {
+        if (message) content.append(feedback);
+        const settingsButton = button("Account settings");
+        settingsButton.addEventListener("click", () => render(user, "", "settings"));
+        content.append(settingsButton);
+        const signOutButton = button("Sign out");
+        signOutButton.addEventListener("click", async () => {
+          try {
+            await authSdk.signOut(auth);
+          } catch (error) {
+            render(user, explainAuthError(error));
+          }
+        });
+        content.append(signOutButton);
+      }
     } else {
       const providerList = element("div", "account-provider-list");
       const providerActions = [
@@ -189,6 +351,7 @@ async function initializeAccount() {
       if (message) content.append(feedback);
     }
 
+    if (user && view === "settings" && message) content.append(feedback);
     const closeButton = button("Close", "account-action account-close");
     closeButton.addEventListener("click", () => dialog.close());
     content.append(closeButton);
