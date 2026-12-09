@@ -1,0 +1,105 @@
+:root {
+  color-scheme: dark;
+  --white: #fff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-width: 320px;
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #211532;
+}
+
+.hero {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100svh;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  background-image: url("pics/backgrounds/Pic-Pink-Gasstation.jpg");
+  background-position: center center;
+  background-size: cover;
+}
+
+.hero-content {
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  align-items: center;
+  gap: clamp(24px, 6vw, 80px);
+  width: min(100% - 48px, 1100px);
+  margin: 0 auto;
+}
+
+.hero h1 {
+  margin: 0;
+  color: var(--white);
+  font-family: "Segoe Print", "Comic Sans MS", cursive;
+  font-size: clamp(32px, 4vw, 58px);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-shadow: 0 3px 16px rgba(16, 8, 29, 0.55);
+}
+
+.corner-mark {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 58px;
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+}
+
+.wolf-mark {
+  display: block;
+  width: min(100%, 460px);
+  height: auto;
+  justify-self: center;
+}
+
+@media (max-width: 700px) {
+  .hero-content {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    width: min(100% - 40px, 560px);
+    padding: 40px 0;
+    text-align: center;
+  }
+
+  .hero h1 {
+    font-size: clamp(29px, 7vw, 42px);
+  }
+
+  .wolf-mark {
+    width: min(85%, 360px);
+  }
+}
+
+@media (max-width: 520px) {
+  .hero {
+    background-position: 55% center;
+  }
+
+  .corner-mark {
+    top: 8px;
+    left: 58px;
+    width: 48px;
+    height: 48px;
+  }
+
+  .wolf-mark {
+    bottom: -5vw;
+    width: min(85vw, 460px);
+  }
+}
