@@ -56,40 +56,37 @@ function createMarkdownToolbar(textarea) {
     const selected = textarea.value.slice(start, end) || placeholder;
     textarea.setRangeText(`${before}${selected}${after}`, start, end, "select");
     textarea.focus();
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
-  const controls = [
-    ["Normal", () => insert("", "", "Text")],
-    ["Subtitle", () => insert("### ", "", "Subtitle")],
-    ["Headline", () => insert("## ", "", "Headline")],
-    ["Title", () => insert("# ", "", "Title")],
-    ["Bold", () => insert("**", "**", "bold text")],
-    ["Italic", () => insert("*", "*", "italic text")],
-    ["Underline", () => insert("<u>", "</u>", "underlined text")],
-    ["Strike", () => insert("~~", "~~", "crossed out text")],
-    ["Code", () => insert("`", "`", "code")],
-    ["Link", () => insert("[", "](https://example.com)", "link text")],
-    ["Image", () => insert("![", "](https://example.com/image.jpg)", "alt text")],
-    ["List", () => insert("- ", "", "List item")],
-    ["Quote", () => insert("> ", "", "Quote")],
-  ];
-
-  for (const [label, action] of controls) {
-    const button = makeButton(label, "news-format-button");
-    button.type = "button";
-    button.addEventListener("click", action);
-    toolbar.append(button);
-  }
+  const styleSelect = element("select", "news-format-select");
+  styleSelect.setAttribute("aria-label", "Paragraph style");
+  styleSelect.append(
+    new Option("Normal text", "normal"),
+    new Option("Title", "title"),
+    new Option("Subtitle", "subtitle"),
+    new Option("Heading 1", "h1"),
+    new Option("Heading 2", "h2"),
+    new Option("Heading 3", "h3"),
+    new Option("Heading 4", "h4"),
+    new Option("Heading 5", "h5"),
+    new Option("Heading 6", "h6"),
+  );
+  styleSelect.value = "normal";
+  styleSelect.addEventListener("change", () => {
+    const hashes = { title: "#", subtitle: "##", h1: "#", h2: "##", h3: "###", h4: "####", h5: "#####", h6: "######" };
+    if (styleSelect.value === "normal") insert("", "", "Text");
+    else insert(`${hashes[styleSelect.value]} `, "", "Heading");
+  });
 
   const sizeSelect = element("select", "news-format-select");
-  sizeSelect.setAttribute("aria-label", "Text size");
+  sizeSelect.setAttribute("aria-label", "Custom text size");
   sizeSelect.append(
     new Option("Small", "small"),
     new Option("Normal", "normal"),
     new Option("Large", "large"),
     new Option("Extra large", "xl"),
   );
-  sizeSelect.value = "normal";
   sizeSelect.addEventListener("change", () => {
     insert(`[size=${sizeSelect.value}]`, "[/size]", "Sized text");
   });
@@ -105,24 +102,41 @@ function createMarkdownToolbar(textarea) {
     insert(`[font=${fontSelect.value}]`, "[/font]", "Text");
   });
 
-  toolbar.append(sizeSelect, fontSelect);
+  const controls = [
+    ["B", () => insert("**", "**", "bold text")],
+    ["I", () => insert("*", "*", "italic text")],
+    ["U", () => insert("<u>", "</u>", "underlined text")],
+    ["S", () => insert("~~", "~~", "crossed out text")],
+    ["Link", () => insert("[", "](https://example.com)", "link text")],
+    ["Image", () => insert("![", "](https://example.com/image.jpg)", "alt text")],
+    ["List", () => insert("- ", "", "List item")],
+    ["Quote", () => insert("> ", "", "Quote")],
+  ];
+
+  toolbar.append(styleSelect, sizeSelect, fontSelect);
+  controls.forEach(([label, action]) => {
+    const button = makeButton(label, `news-format-button${label.length === 1 ? ` news-format-${label.toLowerCase()}` : ""}`);
+    button.title = label;
+    button.addEventListener("click", action);
+    toolbar.append(button);
+  });
   return toolbar;
 }
 
-function createPostForm(post, permissions, onSave) {
+function createPostForm(post, permissions, onSave, onPublish, onComment) {
   const form = element("form", "news-post-form");
   const titleLabel = element("label", "account-field", "Title");
   const titleInput = element("input", "account-input");
   titleInput.required = true;
   titleInput.maxLength = 140;
-  titleInput.value = post?.title || "";
+  titleInput.value = post?.draftTitle ?? post?.title ?? "";
   titleLabel.append(titleInput);
 
   const summaryLabel = element("label", "account-field", "Summary (optional)");
   const summaryInput = element("textarea", "account-input news-edit-textarea");
   summaryInput.rows = 2;
   summaryInput.maxLength = 300;
-  summaryInput.value = post?.summary || "";
+  summaryInput.value = post?.draftSummary ?? post?.summary ?? "";
   summaryLabel.append(summaryInput);
 
   const bodyLabel = element("label", "account-field", "Article");
@@ -130,7 +144,7 @@ function createPostForm(post, permissions, onSave) {
   bodyInput.rows = 10;
   bodyInput.required = true;
   bodyInput.maxLength = 20000;
-  bodyInput.value = post?.body || "";
+  bodyInput.value = post?.draftBody ?? post?.body ?? "";
   const toolbar = createMarkdownToolbar(bodyInput);
   const preview = element("details", "news-markdown-preview");
   const previewSummary = element("summary", "account-action", "Preview article");
@@ -149,40 +163,125 @@ function createPostForm(post, permissions, onSave) {
   const editorNoteInput = element("textarea", "account-input news-edit-textarea");
   editorNoteInput.rows = 3;
   editorNoteInput.maxLength = 5000;
-  editorNoteInput.value = post?.editorNote || "";
+  editorNoteInput.value = post?.draftEditorNote ?? post?.editorNote ?? "";
   editorNoteLabel.append(editorNoteInput);
 
   const imageLabel = element("label", "account-field", "Image URL (optional)");
   const imageInput = element("input", "account-input");
   imageInput.type = "url";
-  imageInput.value = post?.imageUrl || "";
+  imageInput.value = post?.draftImageUrl ?? post?.imageUrl ?? "";
   imageLabel.append(imageInput);
 
   const orderLabel = element("label", "account-field", "Display order (lower appears first)");
   const orderInput = element("input", "account-input");
   orderInput.type = "number";
   orderInput.step = "1";
-  orderInput.value = Number.isFinite(post?.order) ? String(post.order) : "0";
+  orderInput.value = Number.isFinite(post?.draftOrder) ? String(post.draftOrder) : (Number.isFinite(post?.order) ? String(post.order) : "0");
   orderLabel.append(orderInput);
 
-  const save = makeButton(post ? "Save changes" : "Create draft", "account-action", "submit");
-  form.append(titleLabel, summaryLabel, bodyLabel, editorNoteLabel, imageLabel, orderLabel, save);
+  const actionRow = element("div", "news-document-actions");
+  const save = makeButton(post ? "Save draft" : "Create draft", "account-action", "submit");
+  if (!post || permissions.canEdit) actionRow.append(save);
+  if (post && permissions.canPublish) {
+    const update = makeButton("Update published", "account-action news-update-published", "button");
+    update.addEventListener("click", async () => {
+      update.disabled = true;
+      try {
+        await onPublish(getDraftFields());
+      } catch (error) {
+        showStatus(explainError(error), true);
+      } finally {
+        update.disabled = false;
+      }
+    });
+    actionRow.append(update);
+  }
+
+  let commentSection = null;
+  if (post && onComment && permissions.canEdit) {
+    commentSection = element("section", "news-comment-section");
+    commentSection.append(element("h3", "", "Comments"));
+    const commentList = element("div", "news-comment-list");
+    const commentForm = element("form", "news-comment-form");
+    const commentInput = element("textarea", "account-input news-edit-textarea");
+    commentInput.rows = 2;
+    commentInput.maxLength = 2000;
+    commentInput.placeholder = "Comment on the selected text or leave a document note...";
+    const selectedText = element("p", "news-selected-text", "No text selected.");
+
+    function refreshSelection() {
+      const start = bodyInput.selectionStart;
+      const end = bodyInput.selectionEnd;
+      const text = bodyInput.value.slice(start, end).trim();
+      selectedText.textContent = text ? `Selected: “${text.slice(0, 120)}${text.length > 120 ? "..." : ""}”` : "No text selected.";
+    }
+    bodyInput.addEventListener("select", refreshSelection);
+
+    const commentSubmit = makeButton("Add comment", "account-action", "submit");
+    commentForm.append(selectedText, commentInput, commentSubmit);
+    commentForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!commentInput.value.trim()) return;
+      const start = bodyInput.selectionStart;
+      const end = bodyInput.selectionEnd;
+      await onComment(commentInput.value.trim(), bodyInput.value.slice(start, end).trim(), start, end);
+      commentInput.value = "";
+    });
+
+    const commentsRef = collection(db, "news", post.id, "comments");
+    const unsubscribeComments = onSnapshot(commentsRef, (snapshot) => {
+      commentList.replaceChildren();
+      snapshot.docs
+        .map(document => ({ id: document.id, ...document.data() }))
+        .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0))
+        .forEach(comment => {
+          if (comment.resolved) return;
+          const bubble = element("article", "news-comment-bubble");
+          if (comment.selectedText) bubble.append(element("p", "news-comment-selection", `“${comment.selectedText}”`));
+          bubble.append(element("strong", "news-comment-author", comment.authorName || "Editor"));
+          bubble.append(element("p", "news-comment-text", comment.text));
+          const resolve = makeButton("Resolve", "news-comment-resolve");
+          resolve.addEventListener("click", () => updateDoc(doc(db, "news", post.id, "comments", comment.id), { resolved: true, resolvedAt: serverTimestamp() }));
+          bubble.append(resolve);
+          commentList.append(bubble);
+        });
+    });
+    form.cleanup = () => unsubscribeComments();
+    commentSection.append(commentList, commentForm);
+  }
+
+  form.append(titleLabel, summaryLabel, bodyLabel, editorNoteLabel, imageLabel, orderLabel, actionRow);
+  if (commentSection) form.append(commentSection);
+
+  function getDraftFields() {
+    return {
+      draftTitle: titleInput.value.trim(),
+      draftSummary: summaryInput.value.trim(),
+      draftBody: bodyInput.value.trim(),
+      draftEditorNote: editorNoteInput.value.trim(),
+      draftImageUrl: imageInput.value.trim(),
+      draftOrder: Number.parseInt(orderInput.value, 10) || 0,
+    };
+  }
+
+  let saveTimer;
+  [titleInput, summaryInput, bodyInput, editorNoteInput, imageInput, orderInput].forEach(input => {
+    input.addEventListener("input", () => {
+      if (!post) return;
+      window.clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(() => onSave(getDraftFields(), true).catch(error => showStatus(explainError(error), true)), 700);
+    });
+  });
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    save.disabled = true;
+    if (!post || permissions.canEdit) save.disabled = true;
     try {
-      await onSave({
-        title: titleInput.value.trim(),
-        summary: summaryInput.value.trim(),
-        body: bodyInput.value.trim(),
-        editorNote: editorNoteInput.value.trim(),
-        imageUrl: imageInput.value.trim(),
-        order: Number.parseInt(orderInput.value, 10) || 0,
-      });
+      await onSave(getDraftFields());
     } catch (error) {
       showStatus(explainError(error), true);
     } finally {
-      save.disabled = false;
+      if (!post || permissions.canEdit) save.disabled = false;
     }
   });
   return form;
@@ -201,7 +300,18 @@ function mountEditor(user, permissions, posts) {
     createSummary.textContent = "Create news post";
     const createForm = createPostForm(null, permissions, async (fields) => {
       await addDoc(newsCollection, {
-        ...fields,
+        title: fields.draftTitle,
+        summary: fields.draftSummary,
+        body: fields.draftBody,
+        editorNote: fields.draftEditorNote,
+        imageUrl: fields.draftImageUrl,
+        order: fields.draftOrder,
+        draftTitle: fields.draftTitle,
+        draftSummary: fields.draftSummary,
+        draftBody: fields.draftBody,
+        draftEditorNote: fields.draftEditorNote,
+        draftImageUrl: fields.draftImageUrl,
+        draftOrder: fields.draftOrder,
         published: false,
         authorId: user.uid,
         authorName: user.displayName || user.email || "Staff",
@@ -259,11 +369,41 @@ function mountEditor(user, permissions, posts) {
       header.append(title, headerActions);
       card.append(header);
 
-      const editor = createPostForm(post, permissions, async (fields) => {
-        if (!permissions.canEdit) return;
-        await updateDoc(doc(db, "news", post.id), { ...fields, updatedAt: serverTimestamp() });
-        status.textContent = "News post updated.";
-      });
+      const editor = createPostForm(post, permissions,
+        async (draftFields, autosave = false) => {
+          if (!permissions.canEdit) return;
+          await updateDoc(doc(db, "news", post.id), { ...draftFields, updatedAt: serverTimestamp() });
+          status.textContent = autosave ? "Draft autosaved." : "Draft saved.";
+        },
+        async (draftFields) => {
+          if (!permissions.canPublish) return;
+          await updateDoc(doc(db, "news", post.id), {
+            title: draftFields.draftTitle,
+            summary: draftFields.draftSummary,
+            body: draftFields.draftBody,
+            editorNote: draftFields.draftEditorNote,
+            imageUrl: draftFields.draftImageUrl,
+            order: draftFields.draftOrder,
+            ...draftFields,
+            published: true,
+            updatedAt: serverTimestamp(),
+          });
+          status.textContent = "Published update pushed.";
+        },
+        async (text, selectedText, start, end) => {
+          await addDoc(collection(db, "news", post.id, "comments"), {
+            text,
+            selectedText,
+            start,
+            end,
+            authorId: user.uid,
+            authorName: user.displayName || user.email || "Editor",
+            resolved: false,
+            createdAt: serverTimestamp(),
+          });
+          status.textContent = "Comment added.";
+        }
+      );
       editor.classList.add("news-post-editor");
       editor.hidden = true;
       if (activePostId === post.id) {

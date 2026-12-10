@@ -44,6 +44,7 @@ service cloud.firestore {
     function validNewsPost(data) {
       return data.keys().hasOnly([
           'title', 'summary', 'body', 'editorNote', 'imageUrl', 'order', 'published',
+          'draftTitle', 'draftSummary', 'draftBody', 'draftEditorNote', 'draftImageUrl', 'draftOrder',
           'authorId', 'authorName', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
@@ -59,6 +60,12 @@ service cloud.firestore {
         && data.body.size() > 0
         && data.body.size() <= 20000
         && (!data.keys().hasAny(['editorNote']) || (data.editorNote is string && data.editorNote.size() <= 5000))
+        && (!data.keys().hasAny(['draftTitle']) || (data.draftTitle is string && data.draftTitle.size() <= 140))
+        && (!data.keys().hasAny(['draftSummary']) || (data.draftSummary is string && data.draftSummary.size() <= 300))
+        && (!data.keys().hasAny(['draftBody']) || (data.draftBody is string && data.draftBody.size() <= 20000))
+        && (!data.keys().hasAny(['draftEditorNote']) || (data.draftEditorNote is string && data.draftEditorNote.size() <= 5000))
+        && (!data.keys().hasAny(['draftImageUrl']) || data.draftImageUrl is string)
+        && (!data.keys().hasAny(['draftOrder']) || data.draftOrder is int)
         && data.imageUrl is string
         && data.order is int
         && data.published is bool
@@ -128,16 +135,30 @@ service cloud.firestore {
           (
             hasNewsPermission('canEdit')
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['title', 'summary', 'body', 'editorNote', 'imageUrl', 'order', 'updatedAt'])
+              .hasOnly(['draftTitle', 'draftSummary', 'draftBody', 'draftEditorNote', 'draftImageUrl', 'draftOrder', 'updatedAt'])
           ) || (
             hasNewsPermission('canPublis')
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['published', 'updatedAt'])
+              .hasOnly(['title', 'summary', 'body', 'editorNote', 'imageUrl', 'order', 'draftTitle', 'draftSummary', 'draftBody', 'draftEditorNote', 'draftImageUrl', 'draftOrder', 'published', 'updatedAt'])
           )
         )
       );
 
       allow delete: if hasNewsPermission('canDelete');
+    }
+
+    match /news/{postId}/comments/{commentId} {
+      allow read: if hasNewsPermission('canEdit') || hasNewsPermission('canCreate') || hasNewsPermission('canPublis') || isAdmin();
+      allow create: if (hasNewsPermission('canEdit') || isAdmin())
+        && request.resource.data.keys().hasOnly(['text', 'selectedText', 'start', 'end', 'authorId', 'authorName', 'resolved', 'createdAt'])
+        && request.resource.data.keys().hasAll(['text', 'authorId', 'authorName', 'resolved', 'createdAt'])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000;
+      allow update: if (hasNewsPermission('canEdit') || isAdmin())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resolved', 'resolvedAt']);
+      allow delete: if isAdmin();
     }
 
     match /{document=**} {
