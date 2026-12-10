@@ -13,6 +13,7 @@ import {
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { renderMarkdown } from "./markdown.js";
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -46,6 +47,40 @@ function explainError(error) {
   return error?.message || "The news action could not be completed.";
 }
 
+function createMarkdownToolbar(textarea) {
+  const toolbar = element("div", "news-format-toolbar");
+
+  function insert(before, after = "", placeholder = "text") {
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = textarea.value.slice(start, end) || placeholder;
+    textarea.setRangeText(`${before}${selected}${after}`, start, end, "select");
+    textarea.focus();
+  }
+
+  const controls = [
+    ["H1", () => insert("# ", "", "Heading")],
+    ["H2", () => insert("## ", "", "Heading")],
+    ["H3", () => insert("### ", "", "Heading")],
+    ["Bold", () => insert("**", "**", "bold text")],
+    ["Italic", () => insert("*", "*", "italic text")],
+    ["Code", () => insert("`", "`", "code")],
+    ["Link", () => insert("[", "](https://example.com)", "link text")],
+    ["Image", () => insert("![", "](https://example.com/image.jpg)", "alt text")],
+    ["List", () => insert("- ", "", "List item")],
+    ["Quote", () => insert("> ", "", "Quote")],
+  ];
+
+  for (const [label, action] of controls) {
+    const button = makeButton(label, "news-format-button");
+    button.type = "button";
+    button.addEventListener("click", action);
+    toolbar.append(button);
+  }
+
+  return toolbar;
+}
+
 function createPostForm(post, permissions, onSave) {
   const form = element("form", "news-post-form");
   const titleLabel = element("label", "account-field", "Title");
@@ -63,12 +98,24 @@ function createPostForm(post, permissions, onSave) {
   summaryLabel.append(summaryInput);
 
   const bodyLabel = element("label", "account-field", "Article");
-  const bodyInput = element("textarea", "account-input news-edit-textarea");
-  bodyInput.rows = 8;
+  const bodyInput = element("textarea", "account-input news-edit-textarea news-body-input");
+  bodyInput.rows = 10;
   bodyInput.required = true;
   bodyInput.maxLength = 20000;
   bodyInput.value = post?.body || "";
-  bodyLabel.append(bodyInput);
+  const toolbar = createMarkdownToolbar(bodyInput);
+  const preview = element("details", "news-markdown-preview");
+  const previewSummary = element("summary", "account-action", "Preview article");
+  previewSummary.type = "button";
+  const previewBody = element("div", "news-article-body");
+  preview.append(previewSummary, previewBody);
+  preview.addEventListener("toggle", () => {
+    if (preview.open) renderMarkdown(bodyInput.value, previewBody);
+  });
+  bodyInput.addEventListener("input", () => {
+    if (preview.open) renderMarkdown(bodyInput.value, previewBody);
+  });
+  bodyLabel.append(toolbar, bodyInput, preview);
 
   const imageLabel = element("label", "account-field", "Image URL (optional)");
   const imageInput = element("input", "account-input");
