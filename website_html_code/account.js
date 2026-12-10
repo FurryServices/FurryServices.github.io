@@ -447,6 +447,26 @@ async function initializeAccount() {
         displayName: user.displayName || "",
         photoURL: user.photoURL || null,
         email: user.email || null,
+        permissions: {
+          "is admin": false,
+          News: {
+            canCreate: false,
+            canEdit: false,
+            canDelete: false,
+            canPublis: false,
+            AddTemplate: false,
+            EditTemplate: false,
+            RemoveTemplate: false,
+          },
+          Team: {
+            canCreatMembers: false,
+            canCreatMembersWithoutEmail: false,
+            canDeletMembers: false,
+            canEditMembers: false,
+            canEditMemberPermissions: false,
+            StaffChat: false,
+          },
+        },
         createdAt: firestoreSdk.serverTimestamp(),
         updatedAt: firestoreSdk.serverTimestamp(),
       };

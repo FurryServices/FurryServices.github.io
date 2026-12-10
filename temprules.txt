@@ -84,6 +84,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Let clients initialize their own profiles only with the complete default permission map, never with grants.
+    function validDefaultPermissions(permissions) {
+      let news = permissions.get('News', {});
+      let team = permissions.get('Team', {});
+      return permissions is map
+        && permissions.keys().hasOnly(['is admin', 'News', 'Team'])
+        && permissions.keys().hasAll(['is admin', 'News', 'Team'])
+        && permissions.get('is admin', true) == false
+        && news is map
+        && news.keys().hasOnly(['canCreate', 'canEdit', 'canDelete', 'canPublis', 'AddTemplate', 'EditTemplate', 'RemoveTemplate'])
+        && news.keys().hasAll(['canCreate', 'canEdit', 'canDelete', 'canPublis', 'AddTemplate', 'EditTemplate', 'RemoveTemplate'])
+        && news.get('canCreate', true) == false
+        && news.get('canEdit', true) == false
+        && news.get('canDelete', true) == false
+        && news.get('canPublis', true) == false
+        && news.get('AddTemplate', true) == false
+        && news.get('EditTemplate', true) == false
+        && news.get('RemoveTemplate', true) == false
+        && team is map
+        && team.keys().hasOnly(['canCreatMembers', 'canCreatMembersWithoutEmail', 'canDeletMembers', 'canEditMembers', 'canEditMemberPermissions', 'StaffChat'])
+        && team.keys().hasAll(['canCreatMembers', 'canCreatMembersWithoutEmail', 'canDeletMembers', 'canEditMembers', 'canEditMemberPermissions', 'StaffChat'])
+        && team.get('canCreatMembers', true) == false
+        && team.get('canCreatMembersWithoutEmail', true) == false
+        && team.get('canDeletMembers', true) == false
+        && team.get('canEditMembers', true) == false
+        && team.get('canEditMemberPermissions', true) == false
+        && team.get('StaffChat', true) == false;
+    }
+
     // Users may read their own profile; only admins can change permissions or remove another profile.
     match /users/{userId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
@@ -91,9 +120,10 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.keys().hasOnly([
-          'role', 'displayName', 'photoURL', 'email', 'createdAt', 'updatedAt'
+          'role', 'displayName', 'photoURL', 'email', 'permissions', 'createdAt', 'updatedAt'
         ])
-        && request.resource.data.get('role', 'user') == 'user';
+        && request.resource.data.get('role', 'user') == 'user'
+        && validDefaultPermissions(request.resource.data.get('permissions', {}));
 
       allow update: if isAdmin() || (
         signedIn()
@@ -203,7 +233,7 @@ service cloud.firestore {
         allow create: if (hasNewsPermission('canEdit') || isAdmin())
           && request.resource.data.keys().hasOnly(['text', 'authorId', 'authorName', 'createdAt'])
           && request.resource.data.keys().hasAll(['text', 'authorId', 'authorName', 'createdAt'])
-          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.authorId == request.auth.uid 
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 2000
