@@ -43,3 +43,14 @@ The Manage navbar opens a static Admin Chat at `sites/manage.html`. It uses Fire
 3. Keep the `admin_chat` rules in place: only users with Admin or `Team.AdminChat` permission can read and post; message size is limited, and posted sender IDs must match the signed-in user.
 
 The client also hides Manage for non-Admins, but the Firestore rules are what protect chat data. Do not rely on menu visibility as the security check.
+
+## News
+
+The public News page reads only posts whose `published` field is `true`. The News Editor is available to users with at least one News permission in `users/{uid}.permissions.News`:
+
+- `canCreate`: create unpublished drafts.
+- `canEdit`: change post content and order, including drag-and-drop ordering.
+- `canDelete`: delete posts.
+- `canPublis`: publish and unpublish posts. This spelling matches the existing permission data.
+
+Publish the rules in `temprules.txt` in Firebase Console > Firestore Database > Rules. Firestore rules enforce each action independently; hiding the editor link is not a security boundary. New posts start as drafts and must be published by a user with `canPublis` before appearing on the public News page.

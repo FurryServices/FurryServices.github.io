@@ -1,0 +1,303 @@
+import { getApp, getApps, initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getFirestore,
+  onSnapshot,
+  serverTimestamp,
+  updateDoc,
+  writeBatch,
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const container = document.querySelector("[data-news-editor]");
+const newsCollection = collection(db, "news");
+
+function element(tagName, className, text) {
+  const node = document.createElement(tagName);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function makeButton(label, className, type = "button") {
+  const node = element("button", className, label);
+  node.type = type;
+  return node;
+}
+
+function showStatus(message, isError = false) {
+  const status = container.querySelector(".news-editor-status");
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle("is-error", isError);
+}
+
+function explainError(error) {
+  if (error?.code?.includes("permission-denied")) return "Your News permission does not allow that action, or Firestore rules need updating.";
+  if (error?.code?.includes("not-found")) return "The news post no longer exists.";
+  return error?.message || "The news action could not be completed.";
+}
+
+function createPostForm(post, permissions, onSave) {
+  const form = element("form", "news-post-form");
+  const titleLabel = element("label", "account-field", "Title");
+  const titleInput = element("input", "account-input");
+  titleInput.required = true;
+  titleInput.maxLength = 140;
+  titleInput.value = post?.title || "";
+  titleLabel.append(titleInput);
+
+  const summaryLabel = element("label", "account-field", "Summary (optional)");
+  const summaryInput = element("textarea", "account-input news-edit-textarea");
+  summaryInput.rows = 2;
+  summaryInput.maxLength = 300;
+  summaryInput.value = post?.summary || "";
+  summaryLabel.append(summaryInput);
+
+  const bodyLabel = element("label", "account-field", "Article");
+  const bodyInput = element("textarea", "account-input news-edit-textarea");
+  bodyInput.rows = 8;
+  bodyInput.required = true;
+  bodyInput.maxLength = 20000;
+  bodyInput.value = post?.body || "";
+  bodyLabel.append(bodyInput);
+
+  const imageLabel = element("label", "account-field", "Image URL (optional)");
+  const imageInput = element("input", "account-input");
+  imageInput.type = "url";
+  imageInput.value = post?.imageUrl || "";
+  imageLabel.append(imageInput);
+
+  const orderLabel = element("label", "account-field", "Display order (lower appears first)");
+  const orderInput = element("input", "account-input");
+  orderInput.type = "number";
+  orderInput.step = "1";
+  orderInput.value = Number.isFinite(post?.order) ? String(post.order) : "0";
+  orderLabel.append(orderInput);
+
+  const save = makeButton(post ? "Save changes" : "Create draft", "account-action", "submit");
+  form.append(titleLabel, summaryLabel, bodyLabel, imageLabel, orderLabel, save);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      await onSave({
+        title: titleInput.value.trim(),
+        summary: summaryInput.value.trim(),
+        body: bodyInput.value.trim(),
+        imageUrl: imageInput.value.trim(),
+        order: Number.parseInt(orderInput.value, 10) || 0,
+      });
+    } catch (error) {
+      showStatus(explainError(error), true);
+    } finally {
+      save.disabled = false;
+    }
+  });
+  return form;
+}
+
+function mountEditor(user, permissions, posts) {
+  const status = element("p", "news-editor-status");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  status.textContent = "News posts are saved as drafts until published.";
+
+  const toolbar = element("div", "news-editor-toolbar");
+  if (permissions.canCreate) {
+    const createDetails = element("details", "news-create-details");
+    const createSummary = element("summary", "account-action");
+    createSummary.textContent = "Create news post";
+    const createForm = createPostForm(null, permissions, async (fields) => {
+      await addDoc(newsCollection, {
+        ...fields,
+        published: false,
+        authorId: user.uid,
+        authorName: user.displayName || user.email || "Staff",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      createDetails.open = false;
+      status.textContent = "Draft created.";
+    });
+    createDetails.append(createSummary, createForm);
+    toolbar.append(createDetails);
+  }
+
+  const list = element("div", "news-manage-list");
+  let dragSourceId = null;
+
+  function renderPosts() {
+    const sortedPosts = [...posts].sort((first, second) => (first.order ?? 0) - (second.order ?? 0));
+    list.replaceChildren();
+    if (!sortedPosts.length) {
+      list.append(element("p", "staff-empty", "No news posts yet."));
+      return;
+    }
+
+    sortedPosts.forEach((post) => {
+      const card = element("article", "news-manage-post");
+      const header = element("div", "news-manage-header");
+      const titleButton = makeButton(post.title || "Untitled", "news-manage-title");
+      titleButton.setAttribute("aria-expanded", "false");
+      const statusButton = makeButton(post.published ? "✓ Published" : "× Draft", `news-publish-toggle ${post.published ? "is-published" : "is-draft"}`);
+      statusButton.setAttribute("aria-label", post.published ? "Published. Click to unpublish" : "Draft. Click to publish");
+      statusButton.disabled = !permissions.canPublish;
+      header.append(titleButton, statusButton);
+      card.append(header);
+
+      const editor = createPostForm(post, permissions, async (fields) => {
+        if (!permissions.canEdit) return;
+        await updateDoc(doc(db, "news", post.id), { ...fields, updatedAt: serverTimestamp() });
+        status.textContent = "News post updated.";
+      });
+      editor.classList.add("news-post-editor");
+      editor.hidden = true;
+      titleButton.disabled = !permissions.canEdit;
+      titleButton.addEventListener("click", () => {
+        editor.hidden = !editor.hidden;
+        titleButton.setAttribute("aria-expanded", String(!editor.hidden));
+      });
+      card.append(editor);
+
+      statusButton.addEventListener("click", async () => {
+        if (!permissions.canPublish) return;
+        statusButton.disabled = true;
+        try {
+          await updateDoc(doc(db, "news", post.id), {
+            published: !post.published,
+            updatedAt: serverTimestamp(),
+          });
+          status.textContent = post.published ? "Post unpublished." : "Post published.";
+        } catch (error) {
+          showStatus(explainError(error), true);
+        } finally {
+          statusButton.disabled = false;
+        }
+      });
+
+      if (permissions.canEdit) {
+        card.draggable = true;
+        card.classList.add("is-draggable");
+        card.addEventListener("dragstart", (event) => {
+          dragSourceId = post.id;
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", post.id);
+          card.classList.add("is-dragging");
+        });
+        card.addEventListener("dragend", () => card.classList.remove("is-dragging"));
+        card.addEventListener("dragover", (event) => event.preventDefault());
+        card.addEventListener("drop", async (event) => {
+          event.preventDefault();
+          const sourceId = dragSourceId || event.dataTransfer.getData("text/plain");
+          dragSourceId = null;
+          if (!sourceId || sourceId === post.id) return;
+
+          const reordered = [...sortedPosts];
+          const sourceIndex = reordered.findIndex(item => item.id === sourceId);
+          const targetIndex = reordered.findIndex(item => item.id === post.id);
+          if (sourceIndex < 0 || targetIndex < 0) return;
+          const [moved] = reordered.splice(sourceIndex, 1);
+          reordered.splice(targetIndex, 0, moved);
+
+          try {
+            const batch = writeBatch(db);
+            reordered.forEach((item, index) => {
+              batch.update(doc(db, "news", item.id), { order: index, updatedAt: serverTimestamp() });
+            });
+            await batch.commit();
+            status.textContent = "News order updated.";
+          } catch (error) {
+            showStatus(explainError(error), true);
+          }
+        });
+      }
+
+      if (permissions.canDelete) {
+        const deleteButton = makeButton("Delete post", "news-delete-button");
+        deleteButton.addEventListener("click", async () => {
+          if (!window.confirm(`Delete “${post.title || "Untitled"}”? This cannot be undone.`)) return;
+          deleteButton.disabled = true;
+          try {
+            await deleteDoc(doc(db, "news", post.id));
+            status.textContent = "News post deleted.";
+          } catch (error) {
+            showStatus(explainError(error), true);
+            deleteButton.disabled = false;
+          }
+        });
+        card.append(deleteButton);
+      }
+
+      list.append(card);
+    });
+  }
+
+  renderPosts();
+  const subscriptions = [];
+  const unsubscribe = onSnapshot(newsCollection, (snapshot) => {
+    posts = snapshot.docs.map((document) => ({ id: document.id, ...document.data() }));
+    renderPosts();
+  }, () => showStatus("Could not load news. Check Firestore rules.", true));
+  subscriptions.push(unsubscribe);
+
+  return { status, toolbar, list, dispose: () => subscriptions.forEach(unsubscribe => unsubscribe()) };
+}
+
+async function initializeNewsEditor() {
+  const container = document.querySelector("[data-news-editor]");
+  let activeEditor;
+
+  onAuthStateChanged(auth, async (user) => {
+    activeEditor?.dispose();
+    activeEditor = undefined;
+    if (!user) {
+      container.replaceChildren(element("p", "staff-empty", "Sign in with a News-enabled account to edit posts."));
+      return;
+    }
+
+    try {
+      const [token, profileSnapshot] = await Promise.all([
+        user.getIdTokenResult(),
+        getDoc(doc(db, "users", user.uid)),
+      ]);
+      const profile = profileSnapshot.exists() ? profileSnapshot.data() : {};
+      const firestorePermissions = profile.permissions || {};
+      const isAdmin = token.claims.admin === true
+        || token.claims.role === "admin"
+        || (Array.isArray(token.claims.permissions) && token.claims.permissions.includes("admin"))
+        || firestorePermissions["is admin"] === true;
+      const newsPermissions = firestorePermissions.News || {};
+      const permissions = {
+        canCreate: isAdmin || newsPermissions.canCreate === true,
+        canEdit: isAdmin || newsPermissions.canEdit === true,
+        canDelete: isAdmin || newsPermissions.canDelete === true,
+        canPublish: isAdmin || newsPermissions.canPublis === true,
+      };
+
+      if (!Object.values(permissions).some(Boolean)) {
+        container.replaceChildren(element("p", "staff-empty", "You do not have News permissions."));
+        return;
+      }
+
+      const view = mountEditor(user, permissions, []);
+      container.replaceChildren(view.status, view.toolbar, view.list);
+      activeEditor = { dispose: view.dispose };
+    } catch (error) {
+      container.replaceChildren(element("p", "staff-empty", explainError(error)));
+    }
+  });
+}
+
+initializeNewsEditor().catch((error) => {
+  const container = document.querySelector("[data-news-editor]");
+  if (container) container.replaceChildren(element("p", "staff-empty", explainError(error)));
+});

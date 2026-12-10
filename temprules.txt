@@ -32,6 +32,41 @@ service cloud.firestore {
       );
     }
 
+    function hasNewsPermission(permission) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isAdmin() || (
+        signedIn()
+        && exists(userPath)
+        && get(userPath).data.get('permissions', {}).get('News', {}).get(permission, false) == true
+      );
+    }
+
+    function validNewsPost(data) {
+      return data.keys().hasOnly([
+          'title', 'summary', 'body', 'imageUrl', 'order', 'published',
+          'authorId', 'authorName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'title', 'summary', 'body', 'imageUrl', 'order', 'published',
+          'authorId', 'authorName', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 140
+        && data.summary is string
+        && data.summary.size() <= 300
+        && data.body is string
+        && data.body.size() > 0
+        && data.body.size() <= 20000
+        && data.imageUrl is string
+        && data.order is int
+        && data.published is bool
+        && data.authorId is string
+        && data.authorName is string
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
 
@@ -72,6 +107,36 @@ service cloud.firestore {
         && request.resource.data.text.size() <= 2000
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    match /news/{postId} {
+      allow read: if resource.data.published == true
+        || hasNewsPermission('canCreate')
+        || hasNewsPermission('canEdit')
+        || hasNewsPermission('canDelete')
+        || hasNewsPermission('canPublis');
+
+      allow create: if hasNewsPermission('canCreate')
+        && validNewsPost(request.resource.data)
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.published == false;
+
+      allow update: if isAdmin() || (
+        validNewsPost(request.resource.data)
+        && (
+          (
+            hasNewsPermission('canEdit')
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['title', 'summary', 'body', 'imageUrl', 'order', 'updatedAt'])
+          ) || (
+            hasNewsPermission('canPublis')
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['published', 'updatedAt'])
+          )
+        )
+      );
+
+      allow delete: if hasNewsPermission('canDelete');
     }
 
     match /{document=**} {

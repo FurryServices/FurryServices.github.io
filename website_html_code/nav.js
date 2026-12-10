@@ -9,37 +9,49 @@ const navigationItems = [
     id: "Links",
     label: "Links",
     items: [
-            { type: "link", label: "Discord", url: "https://discord.gg/xphgamHTUc" },
-            { type: "link", label: "YouTube", url: "https://youtube.com/@furryservices"},
-            { type: "link", label: "TikTok", url: "https://www.tiktok.com/@furry_services_"},
-            { type: "link", label: "Instagram", url: "https://www.instagram.com/furry_services"},
-            {
-              type: "group",
-              id: "mps",
-              label: "mps",
-              items: [
-                { type: "link", label: "TruckersMP", url: "https://truckersmp.com/vtc/71605" },
-                { type: "link", label: "HaulMP", url: "https://vtc.haulmp.com/Furryservices" },
-              ],
-            },
-          ],
+      { type: "link", label: "Discord", url: "https://discord.gg/xphgamHTUc" },
+      { type: "link", label: "YouTube", url: "https://youtube.com/@furryservices" },
+      { type: "link", label: "TikTok", url: "https://www.tiktok.com/@furry_services_" },
+      { type: "link", label: "Instagram", url: "https://www.instagram.com/furry_services" },
+      {
+        type: "group",
+        id: "mps",
+        label: "mps",
+        items: [
+          { type: "link", label: "TruckersMP", url: "https://truckersmp.com/vtc/71605" },
+          { type: "link", label: "HaulMP", url: "https://vtc.haulmp.com/Furryservices" },
+        ],
+      },
+    ],
   },
   {
     type: "group",
     id: "Staff",
     label: "Staff",
     items: [
-            { type: "link", label: "Current Staff", path: "sites/Staff/staff.html" },
-            { type: "link", label: "Veteran Staff", path: "sites/Staff/veteran.html" },
-          ],
+      { type: "link", label: "Current Staff", path: "sites/Staff/staff.html" },
+      { type: "link", label: "Veteran Staff", path: "sites/Staff/veteran.html" },
+    ],
   },
   {
     type: "group",
     id: "Manage",
     label: "Manage",
-    permission: "Team.AdminChat",
+    permissions: [
+      "Team.AdminChat",
+      "News.canCreate",
+      "News.canEdit",
+      "News.canDelete",
+      "News.canPublis",
+    ],
     items: [
-      { type: "link", label: "Admin Chat", path: "sites/manage.html" },
+      { type: "link", label: "Admin Chat", path: "sites/manage.html", permission: "Team.AdminChat" },
+      {
+        type: "link",
+        label: "News Editor",
+        path: "sites/manage-news.html",
+        permissions: ["News.canCreate", "News.canEdit", "News.canDelete", "News.canPublis"],
+      },
     ],
   },
   {
@@ -56,9 +68,7 @@ const navigationItems = [
           { type: "link", label: "Attending Events", url: "https://truckersmp.com/vtc/71605/events/attending" },
         ],
       },
-      //{ type: "link", label: "Current Events", path: "sites/events/current.html" },
-      // { type: "link", label: "Past Events", path: "sites/events/past.html" },
-          ],
+    ],
   },
   { type: "link", label: "News", path: "sites/news.html" },
   { type: "link", label: "Picture Corner", path: "sites/picture_corner.html" }
@@ -205,6 +215,7 @@ function renderItems(items, panel, isRoot = false) {
     if (item.type !== "group") {
       const url = item.url || new URL(item.path, siteRoot).href;
       const link = createLink(item.label, url, isCurrentPage(url));
+      if (item.permission || item.permissions) entry.hidden = true;
       if (item.url) {
         link.target = "_blank";
         link.rel = "noopener noreferrer";
@@ -212,6 +223,7 @@ function renderItems(items, panel, isRoot = false) {
       entry.append(link);
       panel.append(entry);
       entries.push(entry);
+      if (item.permission || item.permissions) permissionControlledGroups.push({ item, entry, groupButton: link });
       continue;
     }
 
@@ -223,7 +235,7 @@ function renderItems(items, panel, isRoot = false) {
 
     entry.classList.add("nav-group-entry");
     entry.dataset.groupId = item.id;
-    if (item.permission) entry.hidden = true;
+    if (item.permission || item.permissions) entry.hidden = true;
     groupButton.className = "nav-link nav-group-button";
     groupButton.type = "button";
     groupButton.setAttribute("aria-expanded", "false");
@@ -254,7 +266,7 @@ function renderItems(items, panel, isRoot = false) {
     entry.append(groupButton);
     panel.append(entry);
     entries.push(entry);
-    if (item.permission) permissionControlledGroups.push({ item, entry, groupButton, submenu });
+    if (item.permission || item.permissions) permissionControlledGroups.push({ item, entry, groupButton, submenu });
 
     navStage.append(submenu);
     renderItems(item.items, submenu);
@@ -272,9 +284,12 @@ function applyNavigationPermissions(claims = {}, firestorePermissions = {}) {
     .reduce((value, key) => value && typeof value === "object" ? value[key] : undefined, source) === true;
 
   for (const { item, entry, groupButton } of permissionControlledGroups) {
-    const allowed = isAdmin
-      || permissions.includes(item.permission)
-      || hasPermission(firestorePermissions, item.permission);
+    const requiredPermissions = [
+      ...(item.permission ? [item.permission] : []),
+      ...(item.permissions || []),
+    ];
+    const allowed = isAdmin || requiredPermissions.some((permission) =>
+      permissions.includes(permission) || hasPermission(firestorePermissions, permission));
     entry.hidden = !allowed;
     groupButton.inert = !allowed;
     groupButton.setAttribute("aria-hidden", String(!allowed));
