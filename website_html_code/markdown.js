@@ -3,7 +3,7 @@ export function escapeText(value) {
 }
 
 function appendInline(container, text) {
-  const pattern = /(\!\[([^\]]*)\]\(([^)]+)\)|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*]+)\*|_([^_]+)_|`([^`]+)`)/g;
+  const pattern = /(\!\[([^\]]*)\]\(([^)]+)\)|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*]+)\*|_([^_]+)_|`([^`]+)`|~~([^~]+)~~|<u>([^<]+)<\/u>|<s>([^<]+)<\/s>|\[size=(small|normal|large|xl)\]([^[]+)\[\/size\]|\[font=(Georgia|Trebuchet MS|Courier New)\](.*?)\[\/font\])/g;
   let cursor = 0;
 
   for (const match of text.matchAll(pattern)) {
@@ -36,6 +36,33 @@ function appendInline(container, text) {
       const code = document.createElement("code");
       code.textContent = match[10];
       container.append(code);
+    } else if (match[11]) {
+      const strike = document.createElement("s");
+      strike.textContent = match[11];
+      container.append(strike);
+    } else if (match[12]) {
+      const underline = document.createElement("u");
+      underline.textContent = match[12];
+      container.append(underline);
+    } else if (match[13]) {
+      const strike = document.createElement("s");
+      strike.textContent = match[13];
+      container.append(strike);
+    } else if (match[14]) {
+      const size = document.createElement("span");
+      size.className = `news-text-size news-text-size-${match[14]}`;
+      appendInline(size, match[15]);
+      container.append(size);
+    } else if (match[16]) {
+      const font = document.createElement("span");
+      const fonts = {
+        "Trebuchet MS": '"Trebuchet MS", sans-serif',
+        Georgia: "Georgia, serif",
+        "Courier New": '"Courier New", monospace',
+      };
+      font.style.fontFamily = fonts[match[16]];
+      appendInline(font, match[17]);
+      container.append(font);
     }
 
     cursor = match.index + match[0].length;

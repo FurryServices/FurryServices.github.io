@@ -59,11 +59,14 @@ function createMarkdownToolbar(textarea) {
   }
 
   const controls = [
-    ["H1", () => insert("# ", "", "Heading")],
-    ["H2", () => insert("## ", "", "Heading")],
-    ["H3", () => insert("### ", "", "Heading")],
+    ["Normal", () => insert("", "", "Text")],
+    ["Subtitle", () => insert("### ", "", "Subtitle")],
+    ["Headline", () => insert("## ", "", "Headline")],
+    ["Title", () => insert("# ", "", "Title")],
     ["Bold", () => insert("**", "**", "bold text")],
     ["Italic", () => insert("*", "*", "italic text")],
+    ["Underline", () => insert("<u>", "</u>", "underlined text")],
+    ["Strike", () => insert("~~", "~~", "crossed out text")],
     ["Code", () => insert("`", "`", "code")],
     ["Link", () => insert("[", "](https://example.com)", "link text")],
     ["Image", () => insert("![", "](https://example.com/image.jpg)", "alt text")],
@@ -78,6 +81,31 @@ function createMarkdownToolbar(textarea) {
     toolbar.append(button);
   }
 
+  const sizeSelect = element("select", "news-format-select");
+  sizeSelect.setAttribute("aria-label", "Text size");
+  sizeSelect.append(
+    new Option("Small", "small"),
+    new Option("Normal", "normal"),
+    new Option("Large", "large"),
+    new Option("Extra large", "xl"),
+  );
+  sizeSelect.value = "normal";
+  sizeSelect.addEventListener("change", () => {
+    insert(`[size=${sizeSelect.value}]`, "[/size]", "Sized text");
+  });
+
+  const fontSelect = element("select", "news-format-select");
+  fontSelect.setAttribute("aria-label", "Font");
+  fontSelect.append(
+    new Option("Trebuchet", "Trebuchet MS"),
+    new Option("Georgia", "Georgia"),
+    new Option("Courier", "Courier New"),
+  );
+  fontSelect.addEventListener("change", () => {
+    insert(`[font=${fontSelect.value}]`, "[/font]", "Text");
+  });
+
+  toolbar.append(sizeSelect, fontSelect);
   return toolbar;
 }
 
@@ -117,6 +145,13 @@ function createPostForm(post, permissions, onSave) {
   });
   bodyLabel.append(toolbar, bodyInput, preview);
 
+  const editorNoteLabel = element("label", "account-field", "Editor note (only visible to editors)");
+  const editorNoteInput = element("textarea", "account-input news-edit-textarea");
+  editorNoteInput.rows = 3;
+  editorNoteInput.maxLength = 5000;
+  editorNoteInput.value = post?.editorNote || "";
+  editorNoteLabel.append(editorNoteInput);
+
   const imageLabel = element("label", "account-field", "Image URL (optional)");
   const imageInput = element("input", "account-input");
   imageInput.type = "url";
@@ -131,7 +166,7 @@ function createPostForm(post, permissions, onSave) {
   orderLabel.append(orderInput);
 
   const save = makeButton(post ? "Save changes" : "Create draft", "account-action", "submit");
-  form.append(titleLabel, summaryLabel, bodyLabel, imageLabel, orderLabel, save);
+  form.append(titleLabel, summaryLabel, bodyLabel, editorNoteLabel, imageLabel, orderLabel, save);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     save.disabled = true;
@@ -140,6 +175,7 @@ function createPostForm(post, permissions, onSave) {
         title: titleInput.value.trim(),
         summary: summaryInput.value.trim(),
         body: bodyInput.value.trim(),
+        editorNote: editorNoteInput.value.trim(),
         imageUrl: imageInput.value.trim(),
         order: Number.parseInt(orderInput.value, 10) || 0,
       });
@@ -182,6 +218,19 @@ function mountEditor(user, permissions, posts) {
   const list = element("div", "news-manage-list");
   let dragSourceId = null;
 
+  let activePostId = null;
+
+  function closeEditorView() {
+    activePostId = null;
+    renderPosts();
+  }
+
+  function openEditorView(post) {
+    if (!permissions.canEdit) return;
+    activePostId = post.id;
+    renderPosts();
+  }
+
   function renderPosts() {
     const sortedPosts = [...posts].sort((first, second) => (first.order ?? 0) - (second.order ?? 0));
     list.replaceChildren();
@@ -192,13 +241,22 @@ function mountEditor(user, permissions, posts) {
 
     sortedPosts.forEach((post) => {
       const card = element("article", "news-manage-post");
+      card.dataset.postId = post.id;
       const header = element("div", "news-manage-header");
-      const titleButton = makeButton(post.title || "Untitled", "news-manage-title");
-      titleButton.setAttribute("aria-expanded", "false");
+      const title = element("h3", "news-manage-title", post.title || "Untitled");
+      const headerActions = element("div", "news-manage-actions");
+      let editButton = null;
+      if (permissions.canEdit) {
+        editButton = makeButton("Edit", "news-edit-button");
+        editButton.setAttribute("aria-expanded", activePostId === post.id ? "true" : "false");
+        editButton.addEventListener("click", () => openEditorView(post));
+        headerActions.append(editButton);
+      }
       const statusButton = makeButton(post.published ? "✓ Published" : "× Draft", `news-publish-toggle ${post.published ? "is-published" : "is-draft"}`);
       statusButton.setAttribute("aria-label", post.published ? "Published. Click to unpublish" : "Draft. Click to publish");
       statusButton.disabled = !permissions.canPublish;
-      header.append(titleButton, statusButton);
+      headerActions.append(statusButton);
+      header.append(title, headerActions);
       card.append(header);
 
       const editor = createPostForm(post, permissions, async (fields) => {
@@ -208,12 +266,19 @@ function mountEditor(user, permissions, posts) {
       });
       editor.classList.add("news-post-editor");
       editor.hidden = true;
-      titleButton.disabled = !permissions.canEdit;
-      titleButton.addEventListener("click", () => {
-        editor.hidden = !editor.hidden;
-        titleButton.setAttribute("aria-expanded", String(!editor.hidden));
-      });
-      card.append(editor);
+      if (activePostId === post.id) {
+        editor.hidden = false;
+        const workspace = element("div", "news-document-workspace");
+        const back = makeButton("‹ Back to posts", "news-document-back");
+        back.addEventListener("click", closeEditorView);
+        const documentView = element("div", "news-document-view");
+        const documentHeader = element("div", "news-document-header");
+        const documentTitle = element("h2", "", post.title || "Untitled");
+        documentHeader.append(back, documentTitle);
+        documentView.append(documentHeader, editor);
+        workspace.append(documentView);
+        card.append(workspace);
+      }
 
       statusButton.addEventListener("click", async () => {
         if (!permissions.canPublish) return;

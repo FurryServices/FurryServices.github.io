@@ -1591,6 +1591,36 @@ body {
   margin-bottom: 8px;
 }
 
+.news-format-button,
+.news-format-select {
+  min-height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--white);
+  font: inherit;
+  font-size: 12px;
+}
+
+.news-format-button {
+  padding: 0 9px;
+  cursor: pointer;
+}
+
+.news-format-select {
+  padding: 0 8px;
+}
+
+.news-format-button:hover,
+.news-format-select:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.news-text-size-small { font-size: 12px; }
+.news-text-size-normal { font-size: 16px; }
+.news-text-size-large { font-size: 21px; }
+.news-text-size-xl { font-size: 28px; }
+
 .news-format-button {
   min-height: 32px;
   padding: 0 9px;
@@ -1652,11 +1682,80 @@ body {
   opacity: 0.45;
 }
 
+.news-document-workspace {
+  width: 100%;
+  margin-top: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(18, 14, 24, 0.66);
+}
+
+.news-document-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  background: #211b2b;
+}
+
+.news-document-header h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.news-document-back {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--white);
+  cursor: pointer;
+}
+
+.news-document-view .news-post-form {
+  max-width: 920px;
+  margin: 0 auto;
+  border: 0;
+  background: transparent;
+}
+
+.news-document-view .news-edit-textarea {
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .news-manage-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.news-manage-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.news-edit-button {
+  min-height: 36px;
+  flex: 0 0 auto;
+  padding: 0 10px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--white);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .news-manage-title {
@@ -1670,7 +1769,6 @@ body {
   font-weight: 700;
   text-align: left;
   overflow-wrap: anywhere;
-  cursor: pointer;
 }
 
 .news-publish-toggle {

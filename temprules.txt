@@ -43,7 +43,7 @@ service cloud.firestore {
 
     function validNewsPost(data) {
       return data.keys().hasOnly([
-          'title', 'summary', 'body', 'imageUrl', 'order', 'published',
+          'title', 'summary', 'body', 'editorNote', 'imageUrl', 'order', 'published',
           'authorId', 'authorName', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
@@ -58,6 +58,7 @@ service cloud.firestore {
         && data.body is string
         && data.body.size() > 0
         && data.body.size() <= 20000
+        && (!data.keys().hasAny(['editorNote']) || (data.editorNote is string && data.editorNote.size() <= 5000))
         && data.imageUrl is string
         && data.order is int
         && data.published is bool
@@ -127,7 +128,7 @@ service cloud.firestore {
           (
             hasNewsPermission('canEdit')
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['title', 'summary', 'body', 'imageUrl', 'order', 'updatedAt'])
+              .hasOnly(['title', 'summary', 'body', 'editorNote', 'imageUrl', 'order', 'updatedAt'])
           ) || (
             hasNewsPermission('canPublis')
             && request.resource.data.diff(resource.data).affectedKeys()
