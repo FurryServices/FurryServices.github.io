@@ -345,6 +345,7 @@ function splitTemplateFormulaStatements(code) {
   return statements;
 }
 
+// Evaluate a template's ordered formula statements while preserving typed intermediate values until final text output.
 function executeTemplateFormula(code, fills) {
   // Normalize $$variable$$ references so formulas can use the same short names shown in the fill fields.
   code = String(code || "").replace(/\$\$\s*([A-Za-z_]\w*)\s*\$\$/g, "$1");
@@ -380,6 +381,7 @@ function executeTemplateFormula(code, fills) {
     };
   }
 
+  // Return numeric and boolean values as their native types so later assignments can perform arithmetic and conditions.
   function evaluateExpression(expression) {
     const source = String(expression || "").trim();
     if (!source) return "";
@@ -520,8 +522,7 @@ function executeTemplateFormula(code, fills) {
       return value;
     }
 
-    const value = parseComparison();
-    return typeof value === "boolean" ? (value ? "TRUE" : "FALSE") : String(value ?? "");
+    return parseComparison();
   }
 
   const sumAssignmentPattern = /([A-Za-z_]\w*)\s*=\s*sum\s*\(([\s\S]*?)\)/gi;
@@ -575,7 +576,8 @@ function executeTemplateFormula(code, fills) {
 
   const directReturn = code.match(/(?:return|result|output)\s*=\s*([A-Za-z_]\w*)/i);
   if (directReturn && Object.prototype.hasOwnProperty.call(env, directReturn[1])) {
-    return String(env[directReturn[1]] ?? "");
+    const value = env[directReturn[1]];
+    return typeof value === "boolean" ? (value ? "TRUE" : "FALSE") : String(value ?? "");
   }
 
   let result = "";
@@ -598,7 +600,7 @@ function executeTemplateFormula(code, fills) {
     }
     result = evaluateExpression(line);
   }
-  const output = String(result ?? "");
+  const output = typeof result === "boolean" ? (result ? "TRUE" : "FALSE") : String(result ?? "");
   if (typeof window !== "undefined") window.__executeTemplateFormula = executeTemplateFormula;
   return output;
 }
