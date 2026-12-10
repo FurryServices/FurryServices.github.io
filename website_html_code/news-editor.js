@@ -123,21 +123,126 @@ function createMarkdownToolbar(textarea) {
   return toolbar;
 }
 
-function createPostForm(post, permissions, onSave, onPublish, onComment) {
+function highlightCommentedText(preview, previewBody, comment, titleInput, summaryInput, bodyInput) {
+  const field = comment.field || "body";
+  const input = field === "title" ? titleInput : field === "summary" ? summaryInput : bodyInput;
+
+  if (field !== "body") {
+    const text = input.value;
+    const start = Number.isInteger(comment.start) ? comment.start : text.indexOf(comment.selectedText || "");
+    const end = Number.isInteger(comment.end) ? comment.end : start + (comment.selectedText?.length || 0);
+    if (start >= 0) {
+      input.focus();
+      input.setSelectionRange(start, Math.max(start, end));
+      input.classList.add("news-comment-active-field");
+    }
+    return;
+  }
+
+  const start = Number.isInteger(comment.start) ? comment.start : bodyInput.value.indexOf(comment.selectedText || "");
+  const end = Number.isInteger(comment.end) ? comment.end : start + (comment.selectedText?.length || 0);
+  if (start >= 0) {
+    bodyInput.focus();
+    bodyInput.setSelectionRange(start, Math.max(start, end));
+    bodyInput.classList.add("news-comment-active-field");
+  }
+
+  preview.open = true;
+  renderMarkdown(bodyInput.value, previewBody);
+  const needle = (comment.selectedText || "")
+    .replace(/\*\*|__|~~|<u>|<\/u>|<s>|<\/s>|`/g, "")
+    .trim();
+  if (!needle) return;
+
+  const walker = document.createTreeWalker(previewBody, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    const index = node.nodeValue.indexOf(needle);
+    if (index < 0) continue;
+    const range = document.createRange();
+    range.setStart(node, index);
+    range.setEnd(node, index + needle.length);
+    const mark = document.createElement("mark");
+    mark.className = "news-comment-highlight";
+    range.surroundContents(mark);
+    break;
+  }
+}
+
+function clearCommentHighlight(preview, previewBody, comment, titleInput, summaryInput, bodyInput) {
+  titleInput.classList.remove("news-comment-active-field");
+  summaryInput.classList.remove("news-comment-active-field");
+  bodyInput.classList.remove("news-comment-active-field");
+  if ((comment.field || "body") === "title") titleInput.setSelectionRange(0, 0);
+  if ((comment.field || "body") === "summary") summaryInput.setSelectionRange(0, 0);
+  if ((comment.field || "body") === "body") renderMarkdown(bodyInput.value, previewBody);
+}
+
+function attachInputHistory(input) {
+  const undoStack = [input.value];
+  const redoStack = [];
+  let applyingHistory = false;
+
+  input.addEventListener("input", () => {
+    if (applyingHistory) return;
+    const value = input.value;
+    if (undoStack[undoStack.length - 1] === value) return;
+    undoStack.push(value);
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack.length = 0;
+  });
+
+  input.addEventListener("keydown", event => {
+    const modifier = event.ctrlKey || event.metaKey;
+    if (!modifier) return;
+
+    const redo = event.key.toLowerCase() === "y" || (event.shiftKey && event.key.toLowerCase() === "z");
+    const undo = event.key.toLowerCase() === "z" && !event.shiftKey;
+    if (!undo && !redo) return;
+
+    event.preventDefault();
+    const from = redo ? undoStack : redoStack;
+    const to = redo ? redoStack : undoStack;
+    if (!redo && undoStack.length <= 1) return;
+
+    if (redo) {
+      if (redoStack.length === 0) return;
+      const value = redoStack.pop();
+      undoStack.push(value);
+      applyingHistory = true;
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      applyingHistory = false;
+      return;
+    }
+
+    const value = undoStack.pop();
+    redoStack.push(value);
+    if (undoStack.length === 0) return;
+    applyingHistory = true;
+    input.value = undoStack[undoStack.length - 1];
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    applyingHistory = false;
+  });
+}
+
+function createPostForm(post, permissions, onSave, onPublish, onComment, editorUser) {
   const form = element("form", "news-post-form");
   const titleLabel = element("label", "account-field", "Title");
   const titleInput = element("input", "account-input");
   titleInput.required = true;
   titleInput.maxLength = 140;
   titleInput.value = post?.draftTitle ?? post?.title ?? "";
-  titleLabel.append(titleInput);
+  titleLabel.append(createMarkdownToolbar(titleInput), titleInput);
+  attachInputHistory(titleInput);
 
   const summaryLabel = element("label", "account-field", "Summary (optional)");
   const summaryInput = element("textarea", "account-input news-edit-textarea");
   summaryInput.rows = 2;
   summaryInput.maxLength = 300;
   summaryInput.value = post?.draftSummary ?? post?.summary ?? "";
-  summaryLabel.append(summaryInput);
+  summaryLabel.append(createMarkdownToolbar(summaryInput), summaryInput);
+  attachInputHistory(summaryInput);
 
   const bodyLabel = element("label", "account-field", "Article");
   const bodyInput = element("textarea", "account-input news-edit-textarea news-body-input");
@@ -158,6 +263,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment) {
     if (preview.open) renderMarkdown(bodyInput.value, previewBody);
   });
   bodyLabel.append(toolbar, bodyInput, preview);
+  attachInputHistory(bodyInput);
 
   const editorNoteLabel = element("label", "account-field", "Editor note (only visible to editors)");
   const editorNoteInput = element("textarea", "account-input news-edit-textarea");
@@ -208,23 +314,28 @@ function createPostForm(post, permissions, onSave, onPublish, onComment) {
     commentInput.maxLength = 2000;
     commentInput.placeholder = "Comment on the selected text or leave a document note...";
     const selectedText = element("p", "news-selected-text", "No text selected.");
+    let activeCommentField = "body";
 
-    function refreshSelection() {
-      const start = bodyInput.selectionStart;
-      const end = bodyInput.selectionEnd;
-      const text = bodyInput.value.slice(start, end).trim();
-      selectedText.textContent = text ? `Selected: “${text.slice(0, 120)}${text.length > 120 ? "..." : ""}”` : "No text selected.";
+    function refreshSelection(fieldName, input) {
+      const start = input.selectionStart;
+      const end = input.selectionEnd;
+      const text = input.value.slice(start, end).trim();
+      activeCommentField = fieldName;
+      selectedText.textContent = text ? `${fieldName === "body" ? "Article" : fieldName === "title" ? "Title" : "Summary"}: “${text.slice(0, 120)}${text.length > 120 ? "..." : ""}”` : "No text selected.";
     }
-    bodyInput.addEventListener("select", refreshSelection);
+    titleInput.addEventListener("select", () => refreshSelection("title", titleInput));
+    summaryInput.addEventListener("select", () => refreshSelection("summary", summaryInput));
+    bodyInput.addEventListener("select", () => refreshSelection("body", bodyInput));
 
     const commentSubmit = makeButton("Add comment", "account-action", "submit");
     commentForm.append(selectedText, commentInput, commentSubmit);
     commentForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (!commentInput.value.trim()) return;
-      const start = bodyInput.selectionStart;
-      const end = bodyInput.selectionEnd;
-      await onComment(commentInput.value.trim(), bodyInput.value.slice(start, end).trim(), start, end);
+      const activeInput = activeCommentField === "title" ? titleInput : activeCommentField === "summary" ? summaryInput : bodyInput;
+      const start = activeInput.selectionStart;
+      const end = activeInput.selectionEnd;
+      await onComment(commentInput.value.trim(), activeInput.value.slice(start, end).trim(), start, end, activeCommentField);
       commentInput.value = "";
     });
 
@@ -240,18 +351,80 @@ function createPostForm(post, permissions, onSave, onPublish, onComment) {
           if (comment.selectedText) bubble.append(element("p", "news-comment-selection", `“${comment.selectedText}”`));
           bubble.append(element("strong", "news-comment-author", comment.authorName || "Editor"));
           bubble.append(element("p", "news-comment-text", comment.text));
+
+          const replies = element("div", "news-comment-replies");
+          const repliesRef = collection(db, "news", post.id, "comments", comment.id, "replies");
+          const unsubscribeReplies = onSnapshot(repliesRef, replySnapshot => {
+            replies.replaceChildren();
+            replySnapshot.docs
+              .map(document => ({ id: document.id, ...document.data() }))
+              .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0))
+              .forEach(reply => {
+                const item = element("div", "news-comment-reply");
+                item.append(element("strong", "news-comment-author", reply.authorName || "Editor"));
+                item.append(element("p", "news-comment-text", reply.text));
+                replies.append(item);
+              });
+          });
+          form.replySubscriptions ||= [];
+          form.replySubscriptions.push(unsubscribeReplies);
+          bubble.append(replies);
+
+          const replyForm = element("div", "news-comment-reply-form");
+          const replyInput = element("input", "account-input news-comment-reply-input");
+          replyInput.placeholder = "Reply...";
+          replyInput.addEventListener("keydown", event => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              replySubmit.click();
+            }
+          });
+          const replySubmit = makeButton("Reply", "news-comment-reply-submit", "button");
+          replySubmit.addEventListener("click", async () => {
+            const text = replyInput.value.trim();
+            if (!text) return;
+            replySubmit.disabled = true;
+            try {
+              await addDoc(repliesRef, {
+                text,
+                authorId: editorUser.uid,
+                authorName: editorUser.displayName || editorUser.email || "Editor",
+                createdAt: serverTimestamp(),
+              });
+              replyInput.value = "";
+            } catch (error) {
+              showStatus(explainError(error), true);
+            } finally {
+              replySubmit.disabled = false;
+            }
+          });
+          replyForm.append(replyInput, replySubmit);
+          bubble.append(replyForm);
+
+          if (comment.selectedText) {
+            bubble.addEventListener("mouseenter", () => {
+              highlightCommentedText(preview, previewBody, comment, titleInput, summaryInput, bodyInput);
+              window.requestAnimationFrame(() => highlightCommentedText(preview, previewBody, comment, titleInput, summaryInput, bodyInput));
+            });
+            bubble.addEventListener("mouseleave", () => clearCommentHighlight(preview, previewBody, comment, titleInput, summaryInput, bodyInput));
+          }
+
           const resolve = makeButton("Resolve", "news-comment-resolve");
           resolve.addEventListener("click", () => updateDoc(doc(db, "news", post.id, "comments", comment.id), { resolved: true, resolvedAt: serverTimestamp() }));
           bubble.append(resolve);
           commentList.append(bubble);
         });
     });
-    form.cleanup = () => unsubscribeComments();
+    form.replySubscriptions = form.replySubscriptions || [];
+    form.cleanup = () => {
+      unsubscribeComments();
+      form.replySubscriptions.forEach(unsubscribe => unsubscribe());
+    };
     commentSection.append(commentList, commentForm);
   }
 
   form.append(titleLabel, summaryLabel, bodyLabel, editorNoteLabel, imageLabel, orderLabel, actionRow);
-  if (commentSection) form.append(commentSection);
+  form.commentSection = commentSection;
 
   function getDraftFields() {
     return {
@@ -390,19 +563,22 @@ function mountEditor(user, permissions, posts) {
           });
           status.textContent = "Published update pushed.";
         },
-        async (text, selectedText, start, end) => {
+        async (text, selectedText, start, end, field) => {
           await addDoc(collection(db, "news", post.id, "comments"), {
             text,
             selectedText,
             start,
             end,
+            field,
+            replies: [],
             authorId: user.uid,
             authorName: user.displayName || user.email || "Editor",
             resolved: false,
             createdAt: serverTimestamp(),
           });
           status.textContent = "Comment added.";
-        }
+        },
+        user
       );
       editor.classList.add("news-post-editor");
       editor.hidden = true;
@@ -415,7 +591,11 @@ function mountEditor(user, permissions, posts) {
         const documentHeader = element("div", "news-document-header");
         const documentTitle = element("h2", "", post.title || "Untitled");
         documentHeader.append(back, documentTitle);
-        documentView.append(documentHeader, editor);
+        documentView.append(documentHeader);
+        const documentGrid = element("div", "news-document-grid");
+        documentGrid.append(editor);
+        if (editor.commentSection) documentGrid.append(editor.commentSection);
+        documentView.append(documentGrid);
         workspace.append(documentView);
         card.append(workspace);
       }

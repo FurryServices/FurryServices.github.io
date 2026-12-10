@@ -1688,10 +1688,12 @@ body {
 
 .news-comment-section {
   display: grid;
+  align-content: start;
   gap: 8px;
-  margin-top: 8px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  min-width: 0;
+  padding: 16px;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 14, 24, 0.32);
 }
 
 .news-comment-section h3 {
@@ -1752,6 +1754,65 @@ body {
   max-width: 680px;
 }
 
+.news-comment-highlight {
+  border-radius: 2px;
+  background: #f6dc78;
+  color: #1b1722;
+  box-shadow: 0 0 0 2px rgba(246, 220, 120, 0.32);
+}
+
+.news-comment-active-field {
+  outline: 2px solid rgba(246, 220, 120, 0.95);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px rgba(246, 220, 120, 0.16);
+}
+
+.news-comment-active-field::selection,
+.news-post-form textarea::selection,
+.news-post-form input::selection {
+  background: #f6dc78;
+  color: #1b1722;
+}
+
+.news-comment-replies {
+  display: grid;
+  gap: 6px;
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 2px solid rgba(255, 255, 255, 0.14);
+}
+
+.news-comment-reply {
+  display: grid;
+  gap: 3px;
+}
+
+.news-comment-reply-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.news-comment-reply-input {
+  min-height: 34px;
+  flex: 1;
+  padding: 6px 8px;
+}
+
+.news-comment-reply-submit {
+  min-height: 34px;
+  justify-self: auto;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--white);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .news-manage-list {
   display: grid;
   gap: 10px;
@@ -1809,11 +1870,29 @@ body {
   cursor: pointer;
 }
 
+.news-document-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: start;
+}
+
 .news-document-view .news-post-form {
-  max-width: 920px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
   border: 0;
   background: transparent;
+}
+
+@media (max-width: 900px) {
+  .news-document-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .news-comment-section {
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+  }
 }
 
 .news-document-view .news-edit-textarea {

@@ -150,7 +150,7 @@ service cloud.firestore {
     match /news/{postId}/comments/{commentId} {
       allow read: if hasNewsPermission('canEdit') || hasNewsPermission('canCreate') || hasNewsPermission('canPublis') || isAdmin();
       allow create: if (hasNewsPermission('canEdit') || isAdmin())
-        && request.resource.data.keys().hasOnly(['text', 'selectedText', 'start', 'end', 'authorId', 'authorName', 'resolved', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['text', 'selectedText', 'start', 'end', 'field', 'replies', 'authorId', 'authorName', 'resolved', 'createdAt'])
         && request.resource.data.keys().hasAll(['text', 'authorId', 'authorName', 'resolved', 'createdAt'])
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.text is string
@@ -159,6 +159,19 @@ service cloud.firestore {
       allow update: if (hasNewsPermission('canEdit') || isAdmin())
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resolved', 'resolvedAt']);
       allow delete: if isAdmin();
+
+      match /replies/{replyId} {
+        allow read: if hasNewsPermission('canEdit') || hasNewsPermission('canCreate') || hasNewsPermission('canPublis') || isAdmin();
+        allow create: if (hasNewsPermission('canEdit') || isAdmin())
+          && request.resource.data.keys().hasOnly(['text', 'authorId', 'authorName', 'createdAt'])
+          && request.resource.data.keys().hasAll(['text', 'authorId', 'authorName', 'createdAt'])
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
     }
 
     match /{document=**} {
