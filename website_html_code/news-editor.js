@@ -20,6 +20,7 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const container = document.querySelector("[data-news-editor]");
 const newsCollection = collection(db, "news");
+const templatesCollection = collection(db, "news_templates");
 
 function element(tagName, className, text) {
   const node = document.createElement(tagName);
@@ -226,6 +227,704 @@ function attachInputHistory(input) {
   });
 }
 
+async function copyTemplatePlaceholder(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const input = document.createElement("textarea");
+    input.value = text;
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    document.body.append(input);
+    input.select();
+    document.execCommand("copy");
+    input.remove();
+  }
+  if (button) {
+    const original = button.textContent;
+    button.textContent = "Copied";
+    window.setTimeout(() => { button.textContent = original; }, 1200);
+  }
+}
+
+function parseTemplateFillBlocks(content) {
+  const blocks = [];
+  const seen = new Set();
+  String(content || "").replace(/"""([\s\S]*?)"""/g, (match, spec) => {
+    const parts = spec.split("|").map(part => part.trim());
+    const id = parts[0] || `field${blocks.length + 1}`;
+    const label = parts[1] || id;
+    const defaultValue = parts[2] || "";
+    const type = ["string", "int", "float", "boolean"].includes(parts[3]) ? parts[3] : "string";
+    if (!seen.has(id)) {
+      seen.add(id);
+      blocks.push({ id, label, defaultValue, type, required: true });
+    }
+    return match;
+  });
+  return blocks;
+}
+
+function parseTemplateCodeBlocks(logic) {
+  const blocks = new Map();
+  String(logic || "").replace(/```([^\n]*)\n([\s\S]*?)```/g, (match, header, code) => {
+    const id = header.trim() || `code${blocks.size + 1}`;
+    blocks.set(id, code.trim());
+    return match;
+  });
+  String(logic || "").replace(/```([^`\n]+)```/g, (match, spec) => {
+    const parts = spec.split("|").map(part => part.trim());
+    const id = parts[0] || `code${blocks.size + 1}`;
+    const code = parts.slice(1).join("|").trim();
+    if (code) blocks.set(id, code);
+    return match;
+  });
+  return blocks;
+}
+
+function templateFormulaValue(token, env) {
+  const name = String(token || "").trim();
+  if (/^"(?:[^"\\]|\\.)*"$/.test(name)) {
+    try { return JSON.parse(name); } catch { return name.slice(1, -1); }
+  }
+  if (/^'(?:[^'\\]|\\.)*'$/.test(name)) return name.slice(1, -1);
+  if (/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(name)) return Number(name);
+  if (/^(true|false)$/i.test(name)) return /^true$/i.test(name);
+  const normalized = name.replace(/[^a-zA-Z0-9_]/g, "_");
+  return env[name] ?? env[normalized] ?? "";
+}
+
+function executeTemplateFormula(code, fills) {
+  const env = {};
+  for (const [id, value] of Object.entries(fills)) {
+    env[id] = value;
+    env[id.replace(/[^a-zA-Z0-9_]/g, "_")] = value;
+  }
+
+  function toNumber(value) {
+    const number = Number(String(value ?? "").replace(/,/g, ""));
+    return Number.isFinite(number) ? number : 0;
+  }
+
+  function getFunctions() {
+    return {
+      number: toNumber,
+      round: (value, digits = 0) => {
+        const factor = 10 ** toNumber(digits);
+        return Math.round((toNumber(value) + Number.EPSILON) * factor) / factor;
+      },
+      concat: (...values) => values.join(""),
+      upper: value => String(value ?? "").toUpperCase(),
+      lower: value => String(value ?? "").toLowerCase(),
+      title: value => String(value ?? "").toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase()),
+      length: value => String(value ?? "").length,
+      if: (condition, yes, no) => condition ? yes : no,
+      abs: value => Math.abs(toNumber(value)),
+      min: (...values) => Math.min(...values.map(toNumber)),
+      max: (...values) => Math.max(...values.map(toNumber)),
+      sum: (...values) => values.map(toNumber).reduce((total, value) => total + value, 0),
+    };
+  }
+
+  function evaluateExpression(expression) {
+    const source = String(expression || "").trim();
+    if (!source) return "";
+
+    const functions = getFunctions();
+    const tokens = [];
+    let index = 0;
+    while (index < source.length) {
+      if (/\s/.test(source[index])) { index += 1; continue; }
+      const operator = source.slice(index).match(/^>=|^<=|^==|^!=|^[+*/%(),<>=&|!-]/);
+      if (operator) {
+        tokens.push({ type: "operator", value: operator[0] });
+        index += operator[0].length;
+        continue;
+      }
+      if (source[index] === '"' || source[index] === "'") {
+        const quote = source[index];
+        index += 1;
+        let value = "";
+        while (index < source.length && source[index] !== quote) {
+          if (source[index] === "\\" && index + 1 < source.length) index += 1;
+          value += source[index];
+          index += 1;
+        }
+        if (index < source.length) index += 1;
+        tokens.push({ type: "value", value });
+        continue;
+      }
+      const number = source.slice(index).match(/^\d+(?:\.\d*)?(?:[eE][+-]?\d)?|^\.\d+/);
+      if (number) {
+        tokens.push({ type: "value", value: Number(number[0]) });
+        index += number[0].length;
+        continue;
+      }
+      const identifier = source.slice(index).match(/^[A-Za-z_]\w*/);
+      if (identifier) {
+        tokens.push({ type: "identifier", value: identifier[0] });
+        index += identifier[0].length;
+        continue;
+      }
+      index += 1;
+    }
+
+    let cursor = 0;
+    const peek = () => tokens[cursor];
+    const take = () => tokens[cursor++];
+
+    function parsePrimary() {
+      const token = take();
+      if (!token) return "";
+      if (token.type === "value") return token.value;
+      if (token.type === "operator" && token.value === "(") {
+        const value = parseComparison();
+        if (peek()?.value === ")") take();
+        return value;
+      }
+      if (token.type === "identifier") {
+        const name = token.value;
+        if (/^(true|false)$/i.test(name)) return /^true$/i.test(name);
+        if (peek()?.value === "(") {
+          take();
+          const args = [];
+          if (peek()?.value !== ")") {
+            while (cursor < tokens.length) {
+              args.push(parseComparison());
+              if (peek()?.value === ",") take();
+              else break;
+            }
+          }
+          if (peek()?.value === ")") take();
+          const fn = functions[name.toLowerCase()];
+          return fn ? fn(...args) : "";
+        }
+        const normalized = name.replace(/[^a-zA-Z0-9_]/g, "_");
+        return Object.prototype.hasOwnProperty.call(env, name)
+          ? env[name]
+          : (Object.prototype.hasOwnProperty.call(env, normalized) ? env[normalized] : "");
+      }
+      return "";
+    }
+
+    function parseUnary() {
+      if (peek()?.value === "-") {
+        take();
+        const value = parseUnary();
+        return -toNumber(value);
+      }
+      if (peek()?.value === "!") {
+        take();
+        return !parseUnary();
+      }
+      return parsePrimary();
+    }
+
+    function parseMultiplication() {
+      let value = parseUnary();
+      while (peek()?.value === "*" || peek()?.value === "/" || peek()?.value === "%") {
+        const operator = take().value;
+        const right = parseUnary();
+        if (operator === "*") value = toNumber(value) * toNumber(right);
+        if (operator === "/") value = toNumber(right) === 0 ? 0 : toNumber(value) / toNumber(right);
+        if (operator === "%") value = toNumber(right) === 0 ? 0 : toNumber(value) % toNumber(right);
+      }
+      return value;
+    }
+
+    function parseAddition() {
+      let value = parseMultiplication();
+      while (peek()?.value === "+" || peek()?.value === "-") {
+        const operator = take().value;
+        const right = parseMultiplication();
+        if (operator === "+") {
+          value = typeof value === "number" || typeof right === "number"
+            ? toNumber(value) + toNumber(right)
+            : String(value ?? "") + String(right ?? "");
+        } else value = toNumber(value) - toNumber(right);
+      }
+      return value;
+    }
+
+    function parseComparison() {
+      let value = parseAddition();
+      while (peek() && ["=", "==", "!=", "<", ">", "<=", ">=", "&", "|"].includes(peek().value)) {
+        const operator = take().value;
+        const right = parseAddition();
+        if (operator === "=" || operator === "==") value = String(value) === String(right);
+        else if (operator === "!=") value = String(value) !== String(right);
+        else if (operator === "<") value = toNumber(value) < toNumber(right);
+        else if (operator === ">") value = toNumber(value) > toNumber(right);
+        else if (operator === "<=") value = toNumber(value) <= toNumber(right);
+        else if (operator === ">=") value = toNumber(value) >= toNumber(right);
+        else if (operator === "&") value = Boolean(value) && Boolean(right);
+        else if (operator === "|") value = Boolean(value) || Boolean(right);
+      }
+      return value;
+    }
+
+    const value = parseComparison();
+    return typeof value === "boolean" ? (value ? "TRUE" : "FALSE") : String(value ?? "");
+  }
+
+  let result = "";
+  for (const rawLine of String(code || "").split(/\n+/)) {
+    const line = rawLine.trim().replace(/^#.*$/, "");
+    if (!line) continue;
+    const assignment = line.match(/^([A-Za-z_]\w*)\s*=\s*(.+)$/);
+    if (assignment) {
+      const key = assignment[1];
+      const value = evaluateExpression(assignment[2]);
+      env[key] = value;
+      result = value;
+      continue;
+    }
+    const returned = line.match(/^\s*(?:return|result|output)\s*(?:=|:)?\s*(.+)$/i);
+    if (returned) {
+      result = evaluateExpression(returned[1]);
+      continue;
+    }
+    result = evaluateExpression(line);
+  }
+  return String(result ?? "");
+}
+
+function resolveTemplateText(content, fills, codeBlocks) {
+  let resolved = String(content || "");
+  resolved = resolved.replace(/"""([\s\S]*?)"""/g, (match, spec) => {
+    const parts = spec.split("|").map(part => part.trim());
+    const id = parts[0] || "";
+    const fallback = parts[2] || "";
+    if (Object.prototype.hasOwnProperty.call(fills, id)) return fills[id] ?? "";
+    return fallback;
+  });
+  for (const [id, code] of codeBlocks) {
+    const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    resolved = resolved.replace(new RegExp(`\\$\\$\\s*${escapedId}\\s*\\$\\$`, "gi"), executeTemplateFormula(code, fills));
+  }
+  return resolved;
+}
+
+function createTemplateManager(user, permissions, status) {
+  const details = element("details", "news-template-manager");
+  const summary = element("summary", "account-action");
+  summary.textContent = "Templates";
+  details.append(summary);
+
+  const panel = element("div", "news-template-panel");
+  const nameInput = element("input", "account-input");
+  nameInput.placeholder = "Template name";
+  const titleInput = element("textarea", "account-input news-edit-textarea");
+  titleInput.rows = 2;
+  titleInput.placeholder = 'Title template, for example: """title|Event title|November Event"""';
+  const summaryInput = element("textarea", "account-input news-edit-textarea");
+  summaryInput.rows = 3;
+  summaryInput.placeholder = 'Summary template with fill blocks';
+  const bodyInput = element("textarea", "account-input news-edit-textarea");
+  bodyInput.rows = 8;
+  bodyInput.placeholder = 'Article template with """fieldId|Label|Default""" and $$code1$$ handlers';
+  const logicBlocksEditor = element("div", "news-template-code-block-editor");
+  const logicBlocksList = element("div", "news-template-code-block-list");
+
+  function addLogicBlockRow(block = {}) {
+    const row = element("div", "news-template-code-block-row");
+    const idInput = element("input", "account-input");
+    idInput.placeholder = "Output ID, for example code1";
+    idInput.value = block.id || "";
+    const logicInput = element("textarea", "account-input news-edit-textarea");
+    logicInput.rows = 5;
+    logicInput.placeholder = "distance_km = number(distance) * 1.609\nresult = concat(event, \" is \", round(distance_km, 1), \" km\")";
+    logicInput.value = block.code || "";
+
+    const copyCode = makeButton("Copy code", "news-template-action news-template-copy");
+    copyCode.addEventListener("click", () => {
+      const id = idInput.value.trim();
+      if (!id) { idInput.focus(); return; }
+      copyTemplatePlaceholder(`\`\`\`${id}\n${logicInput.value}\n\`\`\``, copyCode);
+    });
+    const copyPlaceholder = makeButton("Copy placeholder", "news-template-action news-template-copy");
+    copyPlaceholder.addEventListener("click", () => {
+      const id = idInput.value.trim();
+      if (!id) { idInput.focus(); return; }
+      copyTemplatePlaceholder(`$$${id}$$`, copyPlaceholder);
+    });
+    const remove = makeButton("Remove", "news-template-action news-template-delete");
+    remove.addEventListener("click", () => row.remove());
+
+    row.append(idInput, logicInput, copyCode, copyPlaceholder, remove);
+    logicBlocksList.append(row);
+  }
+
+  function collectLogic() {
+    const blocks = [];
+    const seen = new Set();
+    logicBlocksList.querySelectorAll(".news-template-code-block-row").forEach(row => {
+      const idInput = row.querySelector("input");
+      const codeInput = row.querySelector("textarea");
+      const id = idInput.value.trim();
+      const code = codeInput.value.trim();
+      if (!id || !code || seen.has(id)) return;
+      seen.add(id);
+      blocks.push(`\`\`\`${id}\n${code}\n\`\`\``);
+    });
+    return blocks.join("\n\n");
+  }
+
+  function loadLogic(logic) {
+    logicBlocksList.replaceChildren();
+    const parsed = parseTemplateCodeBlocks(logic);
+    if (parsed.size) {
+      parsed.forEach((code, id) => addLogicBlockRow({ id, code }));
+    } else {
+      addLogicBlockRow();
+    }
+  }
+
+  const addLogicBlock = makeButton("+ Add logic block", "account-action");
+  addLogicBlock.addEventListener("click", () => addLogicBlockRow());
+  logicBlocksEditor.append(logicBlocksList, addLogicBlock);
+
+  const fillFieldsEditor = element("div", "news-template-fill-editor");
+  const fillFieldsList = element("div", "news-template-fill-editor-list");
+  const addFillField = makeButton("+ Add placeholder", "account-action");
+
+  function addFillFieldRow(field = {}) {
+    const row = element("div", "news-template-fill-editor-row");
+    const idInput = element("input", "account-input");
+    idInput.placeholder = "Variable name (short)";
+    idInput.value = field.id || "";
+    idInput.maxLength = 40;
+    idInput.pattern = "[A-Za-z_][A-Za-z0-9_]*";
+    const labelInput = element("input", "account-input");
+    labelInput.placeholder = "Label";
+    labelInput.value = field.label || "";
+    const typeSelect = element("select", "news-format-select news-template-type-select");
+    typeSelect.setAttribute("aria-label", "Placeholder value type");
+    typeSelect.append(
+      new Option("String", "string"),
+      new Option("Integer", "int"),
+      new Option("Float", "float"),
+      new Option("Boolean", "boolean"),
+    );
+    typeSelect.value = ["string", "int", "float", "boolean"].includes(field.type) ? field.type : "string";
+
+    const defaultInput = element("input", "account-input");
+    defaultInput.placeholder = "Default value";
+    defaultInput.value = field.defaultValue || "";
+    function updateDefaultInputType() {
+      if (typeSelect.value === "int") {
+        defaultInput.type = "number";
+        defaultInput.step = "1";
+      } else if (typeSelect.value === "float") {
+        defaultInput.type = "number";
+        defaultInput.step = "any";
+      } else if (typeSelect.value === "boolean") {
+        defaultInput.type = "checkbox";
+        defaultInput.checked = /^(true|1|yes)$/i.test(field.defaultValue || "false");
+      } else {
+        defaultInput.type = "text";
+      }
+    }
+    typeSelect.addEventListener("change", updateDefaultInputType);
+    updateDefaultInputType();
+    const requiredLabel = element("label", "news-template-required");
+    const requiredInput = element("input", "");
+    requiredInput.type = "checkbox";
+    requiredInput.checked = field.required !== false;
+    requiredLabel.append(requiredInput, document.createTextNode("Required"));
+    const copy = makeButton("Copy", "news-template-action news-template-copy");
+    copy.addEventListener("click", () => {
+      const id = idInput.value.trim().replace(/[^A-Za-z0-9_]/g, "_").replace(/^([0-9])/, "_$1");
+      if (!id) {
+        idInput.focus();
+        return;
+      }
+      const label = labelInput.value.trim() || id;
+      const defaultValue = typeSelect.value === "boolean"
+        ? String(defaultInput.checked)
+        : defaultInput.value;
+      copyTemplatePlaceholder(`"""${id}|${label}|${defaultValue}|${typeSelect.value}"""`, copy);
+    });
+    const remove = makeButton("Remove", "news-template-action news-template-delete");
+    remove.addEventListener("click", () => row.remove());
+    row.append(idInput, labelInput, typeSelect, defaultInput, requiredLabel, copy, remove);
+    fillFieldsList.append(row);
+  }
+
+  addFillField.addEventListener("click", () => addFillFieldRow());
+
+  function collectFillFields() {
+    const seen = new Set();
+    return [...fillFieldsList.querySelectorAll(".news-template-fill-editor-row")].map(row => {
+      const inputs = row.querySelectorAll("input");
+      const id = inputs[0].value.trim().replace(/[^A-Za-z0-9_]/g, "_").replace(/^([0-9])/, "_$1");
+      const label = inputs[1].value.trim();
+      const type = row.querySelector(".news-template-type-select").value;
+      const defaultInput = row.querySelectorAll("input")[2];
+      const defaultValue = type === "boolean" ? String(defaultInput.checked) : defaultInput.value;
+      const required = row.querySelector(".news-template-required input").checked;
+      if (!id || seen.has(id)) return null;
+      seen.add(id);
+      return { id, label: label || id, type, defaultValue, required };
+    }).filter(Boolean);
+  }
+
+  function syncFillFieldsFromPlaceholders() {
+    const content = `${titleInput.value}\n${summaryInput.value}\n${bodyInput.value}`;
+    const parsed = parseTemplateFillBlocks(content);
+    const existing = new Map(collectFillFields().map(field => [field.id, field]));
+    parsed.forEach(block => {
+      if (!existing.has(block.id)) existing.set(block.id, { ...block, required: true });
+    });
+    fillFieldsList.replaceChildren();
+    existing.forEach(field => addFillFieldRow(field));
+  }
+
+  titleInput.addEventListener("input", syncFillFieldsFromPlaceholders);
+  summaryInput.addEventListener("input", syncFillFieldsFromPlaceholders);
+  bodyInput.addEventListener("input", syncFillFieldsFromPlaceholders);
+
+  loadLogic("");
+
+  fillFieldsEditor.append(
+    element("p", "account-help", "Variable name is a short formula identifier such as driver, distance, or featured. Label is the text users see."),
+    fillFieldsList,
+    addFillField,
+  );
+
+  const fields = element("div", "news-template-fields");
+  fields.append(
+    element("label", "account-field", "Name"), nameInput,
+    element("label", "account-field", "Placeholder fields"), fillFieldsEditor,
+    element("label", "account-field", "Title template"), titleInput,
+    element("label", "account-field", "Summary template"), summaryInput,
+    element("label", "account-field", "Article template"), bodyInput,
+    element("label", "account-field", "Logic/code handlers (safe formulas)"), logicBlocksEditor,
+  );
+
+  let editingId = null;
+  const save = makeButton("Create template", "account-action");
+  const cancel = makeButton("Cancel edit", "account-action");
+  cancel.hidden = true;
+
+  save.addEventListener("click", async () => {
+    if (!nameInput.value.trim()) {
+      status.textContent = "Template name is required.";
+      status.classList.add("is-error");
+      return;
+    }
+    save.disabled = true;
+    try {
+      const template = {
+        name: nameInput.value.trim(),
+        titleTemplate: titleInput.value,
+        summaryTemplate: summaryInput.value,
+        bodyTemplate: bodyInput.value,
+        logic: collectLogic(),
+        fillFields: collectFillFields(),
+        updatedAt: serverTimestamp(),
+      };
+      if (editingId) {
+        await updateDoc(doc(db, "news_templates", editingId), template);
+        status.textContent = "Template updated.";
+      } else {
+        await addDoc(templatesCollection, {
+          ...template,
+          createdAt: serverTimestamp(),
+          authorId: user.uid,
+          authorName: user.displayName || user.email || "Editor",
+        });
+        status.textContent = "Template created.";
+      }
+      nameInput.value = "";
+      titleInput.value = "";
+      summaryInput.value = "";
+      bodyInput.value = "";
+      loadLogic("");
+      fillFieldsList.replaceChildren();
+      editingId = null;
+      save.textContent = "Create template";
+      cancel.hidden = true;
+    } catch (error) {
+      status.textContent = explainError(error);
+      status.classList.add("is-error");
+    } finally {
+      save.disabled = false;
+    }
+  });
+
+  cancel.addEventListener("click", () => {
+    editingId = null;
+    nameInput.value = "";
+    titleInput.value = "";
+    summaryInput.value = "";
+    bodyInput.value = "";
+    loadLogic("");
+    fillFieldsList.replaceChildren();
+    save.textContent = "Create template";
+    cancel.hidden = true;
+  });
+
+  const list = element("div", "news-template-list");
+  const unsubscribe = onSnapshot(templatesCollection, snapshot => {
+    list.replaceChildren();
+    snapshot.docs
+      .map(document => ({ id: document.id, ...document.data() }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+      .forEach(template => {
+        const row = element("div", "news-template-row");
+        row.append(element("strong", "", template.name));
+        if (permissions.canEdit) {
+          const edit = makeButton("Edit", "news-template-action");
+          edit.addEventListener("click", () => {
+            editingId = template.id;
+            nameInput.value = template.name || "";
+            titleInput.value = template.titleTemplate || "";
+            summaryInput.value = template.summaryTemplate || "";
+            bodyInput.value = template.bodyTemplate || "";
+            loadLogic(template.logic || "");
+            fillFieldsList.replaceChildren();
+            const fillFields = Array.isArray(template.fillFields) ? template.fillFields : [];
+            fillFields.forEach(field => addFillFieldRow(field));
+            if (!fillFields.length) syncFillFieldsFromPlaceholders();
+            save.textContent = "Save template";
+            cancel.hidden = false;
+          });
+          row.append(edit);
+        }
+        if (permissions.canDelete) {
+          const remove = makeButton("Delete", "news-template-action news-template-delete");
+          remove.addEventListener("click", async () => {
+            if (!window.confirm(`Delete template “${template.name}”?`)) return;
+            await deleteDoc(doc(db, "news_templates", template.id));
+            status.textContent = "Template deleted.";
+          });
+          row.append(remove);
+        }
+        list.append(row);
+      });
+  });
+
+  panel.append(fields, save, cancel, element("h3", "", "Saved templates"), list);
+  details.append(panel);
+  details.unsubscribe = unsubscribe;
+  return details;
+}
+
+function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
+  const details = element("details", "news-template-applicator");
+  const summary = element("summary", "account-action");
+  summary.textContent = "Use template";
+  details.append(summary);
+
+  const panel = element("div", "news-template-apply-panel");
+  const select = element("select", "news-format-select");
+  select.append(new Option("Choose a template", ""));
+  const fillContainer = element("div", "news-template-fill-list");
+  let selectedTemplate = null;
+
+  const unsubscribe = onSnapshot(templatesCollection, snapshot => {
+    const templates = snapshot.docs.map(document => ({ id: document.id, ...document.data() }));
+    select.replaceChildren(new Option("Choose a template", ""));
+    templates.sort((a, b) => String(a.name).localeCompare(String(b.name))).forEach(template => {
+      select.append(new Option(template.name, template.id));
+    });
+  });
+
+  select.addEventListener("change", () => {
+    fillContainer.replaceChildren();
+    selectedTemplate = null;
+    const option = [...select.options].find(item => item.value === select.value);
+    if (!option) return;
+    onSnapshot(doc(db, "news_templates", select.value), snap => {
+      if (!snap.exists()) return;
+      selectedTemplate = { id: snap.id, ...snap.data() };
+      fillContainer.replaceChildren();
+      const allContent = `${selectedTemplate.titleTemplate || ""}\n${selectedTemplate.summaryTemplate || ""}\n${selectedTemplate.bodyTemplate || ""}`;
+      const parsedBlocks = parseTemplateFillBlocks(allContent);
+      const fillFields = Array.isArray(selectedTemplate.fillFields) && selectedTemplate.fillFields.length
+        ? selectedTemplate.fillFields
+        : parsedBlocks;
+      fillFields.forEach(block => {
+        const label = element("label", "account-field", block.label || block.id);
+        const input = element(block.type === "string" && (block.defaultValue || "").length > 120 ? "textarea" : "input", "account-input");
+        if (input.tagName === "TEXTAREA") input.rows = 3;
+        input.dataset.fillId = block.id;
+        input.dataset.fillType = block.type || "string";
+        input.dataset.requiredField = block.required === false ? "false" : "true";
+        if (block.type === "int") { input.type = "number"; input.step = "1"; input.value = block.defaultValue || "0"; }
+        else if (block.type === "float") { input.type = "number"; input.step = "any"; input.value = block.defaultValue || "0"; }
+        else if (block.type === "boolean") { input.type = "checkbox"; input.checked = /^(true|1|yes)$/i.test(block.defaultValue || "false"); }
+        else { input.value = block.defaultValue || ""; }
+        if (block.required !== false) input.required = true;
+        label.append(input);
+        fillContainer.append(label);
+      });
+      const codeBlocks = parseTemplateCodeBlocks(selectedTemplate.logic);
+      if (codeBlocks.size) {
+        const codeHelp = element("div", "news-template-code-handlers");
+        codeHelp.append(element("p", "account-help", "Code handlers"));
+        codeBlocks.forEach((code, id) => {
+          const row = element("div", "news-template-code-handler-row");
+        row.append(element("code", "", `$$${id}$$`));
+        const copyPlaceholder = makeButton("Copy placeholder", "news-template-action news-template-copy");
+        copyPlaceholder.addEventListener("click", () => copyTemplatePlaceholder(`$$${id}$$`, copyPlaceholder));
+        const copyCode = makeButton("Copy code", "news-template-action news-template-copy");
+        copyCode.addEventListener("click", () => copyTemplatePlaceholder(`\`\`\`${id}\n${code}\n\`\`\``, copyCode));
+        row.append(copyCode, copyPlaceholder);
+        codeHelp.append(row);
+        });
+        fillContainer.append(codeHelp);
+      }
+    });
+  });
+
+  const apply = makeButton("Apply template", "account-action");
+  apply.addEventListener("click", () => {
+    if (!selectedTemplate) return;
+    const fills = {};
+    fillContainer.querySelectorAll("[data-fill-id]").forEach(input => {
+      const value = input.value.trim();
+      if (input.dataset.requiredField === "true" && !value) {
+        input.focus();
+        input.reportValidity();
+        return;
+      }
+      if (input.dataset.fillType === "boolean") fills[input.dataset.fillId] = input.checked;
+      else if (input.dataset.fillType === "int") fills[input.dataset.fillId] = Number.parseInt(input.value, 10);
+      else if (input.dataset.fillType === "float") fills[input.dataset.fillId] = Number.parseFloat(input.value);
+      else fills[input.dataset.fillId] = input.value;
+    });
+    const missingRequired = [...fillContainer.querySelectorAll('[data-required-field="true"]')]
+      .some(input => {
+        if (input.dataset.fillType === "boolean") return false;
+        if (input.dataset.fillType === "int" || input.dataset.fillType === "float") {
+          return input.value.trim() === "" || !Number.isFinite(Number(input.value));
+        }
+        return !input.value.trim();
+      });
+    if (missingRequired) return;
+    const codeBlocks = parseTemplateCodeBlocks(selectedTemplate.logic);
+    const title = resolveTemplateText(selectedTemplate.titleTemplate, fills, codeBlocks);
+    const summary = resolveTemplateText(selectedTemplate.summaryTemplate, fills, codeBlocks);
+    const body = resolveTemplateText(selectedTemplate.bodyTemplate, fills, codeBlocks);
+    if (title && fills.title == null) titleInput.value = title;
+    else if (fills.title != null) titleInput.value = fills.title;
+    if (summary && fills.summary == null) summaryInput.value = summary;
+    else if (fills.summary != null) summaryInput.value = fills.summary;
+    bodyInput.setRangeText(body, bodyInput.selectionStart, bodyInput.selectionEnd, "end");
+    titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    summaryInput.dispatchEvent(new Event("input", { bubbles: true }));
+    bodyInput.dispatchEvent(new Event("input", { bubbles: true }));
+    details.open = false;
+  });
+
+  panel.append(select, fillContainer, apply);
+  details.append(panel);
+  details.unsubscribe = unsubscribe;
+  return details;
+}
+
 function createPostForm(post, permissions, onSave, onPublish, onComment, editorUser) {
   const form = element("form", "news-post-form");
   const titleLabel = element("label", "account-field", "Title");
@@ -262,7 +961,8 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
   bodyInput.addEventListener("input", () => {
     if (preview.open) renderMarkdown(bodyInput.value, previewBody);
   });
-  bodyLabel.append(toolbar, bodyInput, preview);
+  const templateApplicator = createTemplateApplicator(post, titleInput, summaryInput, bodyInput);
+  bodyLabel.append(templateApplicator, toolbar, bodyInput, preview);
   attachInputHistory(bodyInput);
 
   const editorNoteLabel = element("label", "account-field", "Editor note (only visible to editors)");
@@ -419,10 +1119,12 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
     form.cleanup = () => {
       unsubscribeComments();
       form.replySubscriptions.forEach(unsubscribe => unsubscribe());
+      templateApplicator.unsubscribe?.();
     };
     commentSection.append(commentList, commentForm);
   }
 
+  if (!form.cleanup) form.cleanup = () => templateApplicator.unsubscribe?.();
   form.append(titleLabel, summaryLabel, bodyLabel, editorNoteLabel, imageLabel, orderLabel, actionRow);
   form.commentSection = commentSection;
 
@@ -465,6 +1167,7 @@ function mountEditor(user, permissions, posts) {
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
   status.textContent = "News posts are saved as drafts until published.";
+  const subscriptions = [];
 
   const toolbar = element("div", "news-editor-toolbar");
   if (permissions.canCreate) {
@@ -496,6 +1199,12 @@ function mountEditor(user, permissions, posts) {
     });
     createDetails.append(createSummary, createForm);
     toolbar.append(createDetails);
+  }
+
+  if (permissions.canCreate || permissions.canEdit || permissions.canDelete) {
+    const templateManager = createTemplateManager(user, permissions, status);
+    if (templateManager.unsubscribe) subscriptions.push(templateManager.unsubscribe);
+    toolbar.append(templateManager);
   }
 
   const list = element("div", "news-manage-list");
@@ -674,7 +1383,6 @@ function mountEditor(user, permissions, posts) {
   }
 
   renderPosts();
-  const subscriptions = [];
   const unsubscribe = onSnapshot(newsCollection, (snapshot) => {
     posts = snapshot.docs.map((document) => ({ id: document.id, ...document.data() }));
     renderPosts();
