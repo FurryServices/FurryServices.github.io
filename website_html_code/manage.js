@@ -259,6 +259,7 @@ async function initializeManage() {
   };
 
   authSdk.onAuthStateChanged(auth, async (user) => {
+    // Authentication decides UI readiness, but the callable and Firebase rules perform the real admin authorization.
     if (!user) {
       container.replaceChildren(element("p", "staff-empty", "Sign in with an Admin account to manage users."));
       return;

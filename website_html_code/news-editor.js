@@ -247,7 +247,7 @@ async function copyTemplatePlaceholder(text, button) {
   }
 }
 
-function parseTemplateFillBlocks(content) {
+function parseTemplateFillBlocks(content, excludedIds = new Set()) {
   const blocks = [];
   const seen = new Set();
   String(content || "").replace(/"""([\s\S]*?)"""/g, (match, spec) => {
@@ -259,6 +259,13 @@ function parseTemplateFillBlocks(content) {
     if (!seen.has(id)) {
       seen.add(id);
       blocks.push({ id, label, defaultValue, type, required: true });
+    }
+    return match;
+  });
+  String(content || "").replace(/\$\$\s*([A-Za-z_]\w*)\s*\$\$/g, (match, id) => {
+    if (!seen.has(id) && !excludedIds.has(id)) {
+      seen.add(id);
+      blocks.push({ id, label: id, defaultValue: "", type: "string", required: true });
     }
     return match;
   });
@@ -294,8 +301,55 @@ function templateFormulaValue(token, env) {
   return env[name] ?? env[normalized] ?? "";
 }
 
+// Join physical lines while parentheses remain open so multiline function calls are evaluated as one formula statement.
+function splitTemplateFormulaStatements(code) {
+  const statements = [];
+  const source = String(code || "").replace(/\r\n/g, "\n");
+  let statement = "";
+  let depth = 0;
+  let quote = "";
+  let escaped = false;
+
+  for (const character of source) {
+    if (quote) {
+      statement += character;
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === quote) quote = "";
+      continue;
+    }
+
+    if (character === "\"" || character === "'") {
+      quote = character;
+      statement += character;
+    } else if (character === "(") {
+      depth += 1;
+      statement += character;
+    } else if (character === ")") {
+      depth = Math.max(0, depth - 1);
+      statement += character;
+    } else if (character === "\n") {
+      if (depth === 0) {
+        if (statement.trim()) statements.push(statement.trim());
+        statement = "";
+      } else {
+        // Flatten newlines inside calls so the single-line assignment parser receives the complete expression.
+        statement += " ";
+      }
+    } else {
+      statement += character;
+    }
+  }
+
+  if (statement.trim()) statements.push(statement.trim());
+  return statements;
+}
+
 function executeTemplateFormula(code, fills) {
+  // Normalize $$variable$$ references so formulas can use the same short names shown in the fill fields.
+  code = String(code || "").replace(/\$\$\s*([A-Za-z_]\w*)\s*\$\$/g, "$1");
   const env = {};
+  if (typeof window !== "undefined") window.__executeTemplateFormula = executeTemplateFormula;
   for (const [id, value] of Object.entries(fills)) {
     env[id] = value;
     env[id.replace(/[^a-zA-Z0-9_]/g, "_")] = value;
@@ -391,8 +445,11 @@ function executeTemplateFormula(code, fills) {
           if (peek()?.value !== ")") {
             while (cursor < tokens.length) {
               args.push(parseComparison());
-              if (peek()?.value === ",") take();
-              else break;
+              if (peek()?.value === ",") {
+                take();
+                continue;
+              }
+              break;
             }
           }
           if (peek()?.value === ")") take();
@@ -402,7 +459,7 @@ function executeTemplateFormula(code, fills) {
         const normalized = name.replace(/[^a-zA-Z0-9_]/g, "_");
         return Object.prototype.hasOwnProperty.call(env, name)
           ? env[name]
-          : (Object.prototype.hasOwnProperty.call(env, normalized) ? env[normalized] : "");
+          : (Object.prototype.hasOwnProperty.call(env, normalized) ? env[normalized] : "#UNKNOWN_VARIABLE:" + name);
       }
       return "";
     }
@@ -467,9 +524,64 @@ function executeTemplateFormula(code, fills) {
     return typeof value === "boolean" ? (value ? "TRUE" : "FALSE") : String(value ?? "");
   }
 
+  const sumAssignmentPattern = /([A-Za-z_]\w*)\s*=\s*sum\s*\(([\s\S]*?)\)/gi;
+  // Sum assignments are handled before the general expression parser because multiline argument lists are a template-specific syntax.
+  let sumMatch;
+  while ((sumMatch = sumAssignmentPattern.exec(code))) {
+    const target = sumMatch[1];
+    const names = sumMatch[2].replace(/\r\n/g, "\n").replace(/\n/g, ",").split(",").map(name => name.trim()).filter(Boolean);
+    let total = 0;
+    let unknownName = "";
+
+    for (const name of names) {
+      let value = env[name];
+      if (value === undefined) {
+        const normalized = name.replace(/[^A-Za-z0-9_]/g, "_");
+        value = env[normalized];
+      }
+      if (value === undefined) {
+        const aliasCandidates = [];
+        aliasCandidates.push(name.replace(/Truckhub/gi, "Truckershub"));
+        aliasCandidates.push(name.replace(/Truckershub/gi, "Truckhub"));
+        aliasCandidates.push(name.replace(/TruckersHub/gi, "TruckHub"));
+        aliasCandidates.push(name.replace(/TruckHub/gi, "TruckersHub"));
+        for (const candidate of aliasCandidates) {
+          if (Object.prototype.hasOwnProperty.call(env, candidate)) {
+            value = env[candidate];
+            break;
+          }
+          const candidateKey = Object.keys(env).find(key => key.toLowerCase() === candidate.toLowerCase());
+          if (candidateKey) {
+            value = env[candidateKey];
+            break;
+          }
+        }
+      }
+      if (value === undefined) {
+        unknownName = name;
+        break;
+      }
+      total += toNumber(value);
+    }
+
+    if (unknownName) {
+      return `#UNKNOWN_VARIABLE:${unknownName}`;
+    }
+    env[target] = total;
+  }
+
+  // Replace each precomputed multiline sum with its scalar assignment so the line parser cannot evaluate its partial header as sum().
+  code = code.replace(/([A-Za-z_]\w*)\s*=\s*sum\s*\(([\s\S]*?)\)/gi, (match, target) => `${target} = ${env[target]}`);
+
+  const directReturn = code.match(/(?:return|result|output)\s*=\s*([A-Za-z_]\w*)/i);
+  if (directReturn && Object.prototype.hasOwnProperty.call(env, directReturn[1])) {
+    return String(env[directReturn[1]] ?? "");
+  }
+
   let result = "";
-  for (const rawLine of String(code || "").split(/\n+/)) {
-    const line = rawLine.trim().replace(/^#.*$/, "");
+  // Evaluate complete logical statements after multiline calls have been reassembled.
+  for (const rawLine of splitTemplateFormulaStatements(code)) {
+    const line = rawLine.replace(/^#.*$/, "");
     if (!line) continue;
     const assignment = line.match(/^([A-Za-z_]\w*)\s*=\s*(.+)$/);
     if (assignment) {
@@ -486,11 +598,17 @@ function executeTemplateFormula(code, fills) {
     }
     result = evaluateExpression(line);
   }
-  return String(result ?? "");
+  const output = String(result ?? "");
+  if (typeof window !== "undefined") window.__executeTemplateFormula = executeTemplateFormula;
+  return output;
 }
 
 function resolveTemplateText(content, fills, codeBlocks) {
   let resolved = String(content || "");
+  resolved = resolved.replace(/\$\$\s*([A-Za-z_]\w*)\s*\$\$/g, (match, id) => {
+    if (Object.prototype.hasOwnProperty.call(fills, id)) return String(fills[id] ?? "");
+    return match;
+  });
   resolved = resolved.replace(/"""([\s\S]*?)"""/g, (match, spec) => {
     const parts = spec.split("|").map(part => part.trim());
     const id = parts[0] || "";
@@ -516,25 +634,128 @@ function createTemplateManager(user, permissions, status) {
   nameInput.placeholder = "Template name";
   const titleInput = element("textarea", "account-input news-edit-textarea");
   titleInput.rows = 2;
-  titleInput.placeholder = 'Title template, for example: """title|Event title|November Event"""';
+  titleInput.placeholder = 'Title template, for example: $$title$$';
   const summaryInput = element("textarea", "account-input news-edit-textarea");
   summaryInput.rows = 3;
   summaryInput.placeholder = 'Summary template with fill blocks';
   const bodyInput = element("textarea", "account-input news-edit-textarea");
   bodyInput.rows = 8;
-  bodyInput.placeholder = 'Article template with """fieldId|Label|Default""" and $$code1$$ handlers';
+  bodyInput.placeholder = 'Article template with $$fieldId$$ fill placeholders and $$code1$$ handlers';
   const logicBlocksEditor = element("div", "news-template-code-block-editor");
   const logicBlocksList = element("div", "news-template-code-block-list");
 
+  // Keep suggestions aligned with the functions implemented by the formula evaluator.
+  const formulaFunctionSuggestions = [
+    { name: "sum", insert: "sum()", detail: "Add numeric values" },
+    { name: "number", insert: "number()", detail: "Convert a value to a number" },
+    { name: "round", insert: "round()", detail: "Round a number" },
+    { name: "concat", insert: "concat()", detail: "Join text or values" },
+    { name: "if", insert: "if()", detail: "Choose a value based on a condition" },
+    { name: "upper", insert: "upper()", detail: "Convert text to uppercase" },
+    { name: "lower", insert: "lower()", detail: "Convert text to lowercase" },
+    { name: "title", insert: "title()", detail: "Capitalize words" },
+    { name: "length", insert: "length()", detail: "Count characters" },
+    { name: "abs", insert: "abs()", detail: "Absolute value" },
+    { name: "min", insert: "min()", detail: "Smallest numeric value" },
+    { name: "max", insert: "max()", detail: "Largest numeric value" },
+  ];
+
+  // Present matching helpers, then replace the current identifier without disturbing nearby formula text.
   function addLogicBlockRow(block = {}) {
     const row = element("div", "news-template-code-block-row");
     const idInput = element("input", "account-input");
     idInput.placeholder = "Output ID, for example code1";
     idInput.value = block.id || "";
+    const formulaEditor = element("div", "news-formula-editor");
     const logicInput = element("textarea", "account-input news-edit-textarea");
     logicInput.rows = 5;
-    logicInput.placeholder = "distance_km = number(distance) * 1.609\nresult = concat(event, \" is \", round(distance_km, 1), \" km\")";
+    logicInput.placeholder = "Type a function or placeholder name, then choose a suggestion.\nExample: total = sum(distance, bonus)\nreturn = round(total, 1)";
     logicInput.value = block.code || "";
+    logicInput.setAttribute("aria-autocomplete", "list");
+    const suggestionList = element("div", "news-formula-suggestions");
+    suggestionList.setAttribute("role", "listbox");
+    suggestionList.hidden = true;
+    formulaEditor.append(logicInput, suggestionList);
+    let activeSuggestions = [];
+    let activeSuggestionIndex = 0;
+    let activeTokenRange = null;
+
+    // Collect declared placeholder IDs and supported functions so completions always produce valid formula names.
+    function findFormulaSuggestions() {
+      const cursor = logicInput.selectionStart;
+      if (cursor !== logicInput.selectionEnd) return [];
+      const beforeCursor = logicInput.value.slice(0, cursor);
+      const tokenMatch = beforeCursor.match(/[A-Za-z_]\w*$/);
+      const variables = [...panel.querySelectorAll(".news-template-fill-editor-row")]
+        .map(fieldRow => fieldRow.querySelector('input[placeholder="Variable name (short)"]')?.value.trim())
+        .filter(Boolean)
+        .map(name => ({ name, insert: name, detail: "Template placeholder variable" }));
+
+      // With no prefix, show the full toolbox at blank/value positions; typed prefixes narrow it to matching names.
+      const expectsValue = /(?:^|[=(,+*/%&|!-])\s*$/.test(beforeCursor);
+      if (!tokenMatch && !expectsValue) return [];
+      const prefix = tokenMatch ? tokenMatch[0].toLowerCase() : "";
+      const start = tokenMatch ? cursor - tokenMatch[0].length : cursor;
+      const candidates = [...formulaFunctionSuggestions, ...variables];
+      const suggestions = candidates.filter(item => item.name.toLowerCase().startsWith(prefix));
+      activeTokenRange = { start, end: cursor };
+      return suggestions;
+    }
+
+    // Insert the selected completion and leave the caret inside a function's parentheses for its arguments.
+    function acceptFormulaSuggestion(item) {
+      if (!item || !activeTokenRange) return;
+      logicInput.setRangeText(item.insert, activeTokenRange.start, activeTokenRange.end, "end");
+      const cursorOffset = item.insert.endsWith("()") ? item.insert.length - 1 : item.insert.length;
+      const cursor = activeTokenRange.start + cursorOffset;
+      logicInput.setSelectionRange(cursor, cursor);
+      logicInput.focus();
+      logicInput.dispatchEvent(new Event("input", { bubbles: true }));
+      suggestionList.hidden = true;
+    }
+
+    // Rebuild completion options as the user types so placeholder edits are reflected immediately.
+    function updateFormulaSuggestions() {
+      activeSuggestions = findFormulaSuggestions();
+      activeSuggestionIndex = 0;
+      suggestionList.replaceChildren();
+      activeSuggestions.forEach((item, index) => {
+        const option = makeButton("", "news-formula-suggestion");
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", String(index === activeSuggestionIndex));
+        option.append(element("strong", "", item.name), element("span", "", item.detail));
+        option.addEventListener("mousedown", event => event.preventDefault());
+        option.addEventListener("click", () => acceptFormulaSuggestion(item));
+        suggestionList.append(option);
+      });
+      suggestionList.hidden = activeSuggestions.length === 0;
+      logicInput.setAttribute("aria-expanded", String(!suggestionList.hidden));
+    }
+
+    // Keyboard controls support browsing, acceptance, and dismissal without leaving the formula textarea.
+    logicInput.addEventListener("keydown", event => {
+      if (suggestionList.hidden) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        activeSuggestionIndex = (activeSuggestionIndex + direction + activeSuggestions.length) % activeSuggestions.length;
+        suggestionList.querySelectorAll(".news-formula-suggestion").forEach((option, index) => {
+          option.setAttribute("aria-selected", String(index === activeSuggestionIndex));
+        });
+      } else if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        acceptFormulaSuggestion(activeSuggestions[activeSuggestionIndex]);
+      } else if (event.key === "Escape") {
+        suggestionList.hidden = true;
+        logicInput.setAttribute("aria-expanded", "false");
+      }
+    });
+    logicInput.addEventListener("input", updateFormulaSuggestions);
+    logicInput.addEventListener("click", updateFormulaSuggestions);
+    logicInput.addEventListener("focus", updateFormulaSuggestions);
+    logicInput.addEventListener("blur", () => {
+      window.setTimeout(() => { suggestionList.hidden = true; }, 120);
+    });
 
     const copyCode = makeButton("Copy code", "news-template-action news-template-copy");
     copyCode.addEventListener("click", () => {
@@ -551,7 +772,7 @@ function createTemplateManager(user, permissions, status) {
     const remove = makeButton("Remove", "news-template-action news-template-delete");
     remove.addEventListener("click", () => row.remove());
 
-    row.append(idInput, logicInput, copyCode, copyPlaceholder, remove);
+    row.append(idInput, formulaEditor, copyCode, copyPlaceholder, remove);
     logicBlocksList.append(row);
   }
 
@@ -590,6 +811,12 @@ function createTemplateManager(user, permissions, status) {
 
   function addFillFieldRow(field = {}) {
     const row = element("div", "news-template-fill-editor-row");
+    row.draggable = true;
+    row.dataset.fillRow = "true";
+    const handle = makeButton("⋮⋮", "news-template-drag-handle");
+    handle.title = "Drag to reorder";
+    handle.setAttribute("aria-label", "Drag placeholder to reorder");
+    handle.addEventListener("pointerdown", () => row.classList.add("is-reordering"));
     const idInput = element("input", "account-input");
     idInput.placeholder = "Variable name (short)";
     idInput.value = field.id || "";
@@ -643,16 +870,65 @@ function createTemplateManager(user, permissions, status) {
       const defaultValue = typeSelect.value === "boolean"
         ? String(defaultInput.checked)
         : defaultInput.value;
-      copyTemplatePlaceholder(`"""${id}|${label}|${defaultValue}|${typeSelect.value}"""`, copy);
+      copyTemplatePlaceholder(`$$${id}$$`, copy);
     });
+    // Buttons provide a touch-friendly and keyboard-accessible reorder alternative to dragging.
+    const moveUp = makeButton("↑", "news-template-action news-template-reorder");
+    moveUp.title = "Move placeholder up";
+    moveUp.setAttribute("aria-label", "Move placeholder up");
+    moveUp.addEventListener("click", () => {
+      const previous = row.previousElementSibling;
+      if (previous) fillFieldsList.insertBefore(row, previous);
+    });
+
+    const moveDown = makeButton("↓", "news-template-action news-template-reorder");
+    moveDown.title = "Move placeholder down";
+    moveDown.setAttribute("aria-label", "Move placeholder down");
+    moveDown.addEventListener("click", () => {
+      const next = row.nextElementSibling;
+      if (next) fillFieldsList.insertBefore(next, row);
+    });
+
     const remove = makeButton("Remove", "news-template-action news-template-delete");
     remove.addEventListener("click", () => row.remove());
-    row.append(idInput, labelInput, typeSelect, defaultInput, requiredLabel, copy, remove);
+    row.append(handle, idInput, labelInput, typeSelect, defaultInput, requiredLabel, moveUp, moveDown, copy, remove);
     fillFieldsList.append(row);
   }
 
+  // Track one dragged row so drop position is calculated against the target, not the document.
+  let draggedFillRow = null;
+
+  fillFieldsList.addEventListener("dragstart", event => {
+    const row = event.target.closest(".news-template-fill-editor-row");
+    if (!row) return;
+    draggedFillRow = row;
+    row.classList.add("is-dragging");
+    event.dataTransfer.effectAllowed = "move";
+  });
+
+  fillFieldsList.addEventListener("dragover", event => {
+    event.preventDefault();
+  });
+
+  // Insert before or after the target based on whether the pointer is in its lower half.
+  fillFieldsList.addEventListener("drop", event => {
+    event.preventDefault();
+    const target = event.target.closest(".news-template-fill-editor-row");
+    if (!draggedFillRow || !target || draggedFillRow === target) return;
+    const targetRect = target.getBoundingClientRect();
+    const insertAfter = event.clientY > targetRect.top + targetRect.height / 2;
+    fillFieldsList.insertBefore(draggedFillRow, insertAfter ? target.nextElementSibling : target);
+  });
+
+  fillFieldsList.addEventListener("dragend", () => {
+    draggedFillRow?.classList.remove("is-dragging");
+    fillFieldsList.querySelectorAll(".is-reordering").forEach(row => row.classList.remove("is-reordering"));
+    draggedFillRow = null;
+  });
+
   addFillField.addEventListener("click", () => addFillFieldRow());
 
+  // DOM order is the saved template order; the array must reflect that order for application forms.
   function collectFillFields() {
     const seen = new Set();
     return [...fillFieldsList.querySelectorAll(".news-template-fill-editor-row")].map(row => {
@@ -671,7 +947,8 @@ function createTemplateManager(user, permissions, status) {
 
   function syncFillFieldsFromPlaceholders() {
     const content = `${titleInput.value}\n${summaryInput.value}\n${bodyInput.value}`;
-    const parsed = parseTemplateFillBlocks(content);
+    const codeIds = new Set(parseTemplateCodeBlocks(collectLogic()).keys());
+    const parsed = parseTemplateFillBlocks(content, codeIds);
     const existing = new Map(collectFillFields().map(field => [field.id, field]));
     parsed.forEach(block => {
       if (!existing.has(block.id)) existing.set(block.id, { ...block, required: true });
@@ -687,7 +964,7 @@ function createTemplateManager(user, permissions, status) {
   loadLogic("");
 
   fillFieldsEditor.append(
-    element("p", "account-help", "Variable name is a short formula identifier such as driver, distance, or featured. Label is the text users see."),
+    element("p", "account-help", "Use $$variableName$$ in the template text. Variable name is a short formula identifier such as driver, distance, or featured. Label is the text users see."),
     fillFieldsList,
     addFillField,
   );
@@ -767,6 +1044,7 @@ function createTemplateManager(user, permissions, status) {
 
   const list = element("div", "news-template-list");
   const unsubscribe = onSnapshot(templatesCollection, snapshot => {
+    // Rebuild the template list on every document change so edit/delete controls reflect live Firestore state.
     list.replaceChildren();
     snapshot.docs
       .map(document => ({ id: document.id, ...document.data() }))
@@ -811,6 +1089,7 @@ function createTemplateManager(user, permissions, status) {
   return details;
 }
 
+// Mount the template picker and keep only the currently selected template subscribed while the editor is open.
 function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
   const details = element("details", "news-template-applicator");
   const summary = element("summary", "account-action");
@@ -822,6 +1101,7 @@ function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
   select.append(new Option("Choose a template", ""));
   const fillContainer = element("div", "news-template-fill-list");
   let selectedTemplate = null;
+  let unsubscribeSelectedTemplate = null;
 
   const unsubscribe = onSnapshot(templatesCollection, snapshot => {
     const templates = snapshot.docs.map(document => ({ id: document.id, ...document.data() }));
@@ -832,19 +1112,32 @@ function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
   });
 
   select.addEventListener("change", () => {
+    // Stop listening to the previously selected document before switching, preventing stale callbacks and leaked listeners.
+    unsubscribeSelectedTemplate?.();
+    unsubscribeSelectedTemplate = null;
     fillContainer.replaceChildren();
     selectedTemplate = null;
     const option = [...select.options].find(item => item.value === select.value);
     if (!option) return;
-    onSnapshot(doc(db, "news_templates", select.value), snap => {
+    unsubscribeSelectedTemplate = onSnapshot(doc(db, "news_templates", select.value), snap => {
       if (!snap.exists()) return;
       selectedTemplate = { id: snap.id, ...snap.data() };
       fillContainer.replaceChildren();
       const allContent = `${selectedTemplate.titleTemplate || ""}\n${selectedTemplate.summaryTemplate || ""}\n${selectedTemplate.bodyTemplate || ""}`;
-      const parsedBlocks = parseTemplateFillBlocks(allContent);
-      const fillFields = Array.isArray(selectedTemplate.fillFields) && selectedTemplate.fillFields.length
-        ? selectedTemplate.fillFields
-        : parsedBlocks;
+      // Merge template text discovery, logic-derived variables, and saved field definitions with saved values taking precedence.
+      const codeBlocksForFillFields = parseTemplateCodeBlocks(selectedTemplate.logic);
+      const codeContent = [...codeBlocksForFillFields.values()].join("\n");
+      const logicFillBlocks = parseTemplateFillBlocks(codeContent, new Set(codeBlocksForFillFields.keys()));
+      const parsedBlocks = parseTemplateFillBlocks(allContent, new Set(codeBlocksForFillFields.keys()));
+      logicFillBlocks.forEach(block => {
+        if (!parsedBlocks.some(item => item.id === block.id)) {
+          parsedBlocks.push({ ...block, type: "int", defaultValue: "0", required: true });
+        }
+      });
+      const savedFillFields = Array.isArray(selectedTemplate.fillFields) ? selectedTemplate.fillFields : [];
+      const fillFieldsById = new Map(parsedBlocks.map(block => [block.id, block]));
+      savedFillFields.forEach(block => fillFieldsById.set(block.id, { ...fillFieldsById.get(block.id), ...block }));
+      const fillFields = [...fillFieldsById.values()];
       fillFields.forEach(block => {
         const label = element("label", "account-field", block.label || block.id);
         const input = element(block.type === "string" && (block.defaultValue || "").length > 120 ? "textarea" : "input", "account-input");
@@ -921,7 +1214,11 @@ function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
 
   panel.append(select, fillContainer, apply);
   details.append(panel);
-  details.unsubscribe = unsubscribe;
+  details.unsubscribe = () => {
+    unsubscribe();
+    unsubscribeSelectedTemplate?.();
+    unsubscribeSelectedTemplate = null;
+  };
   return details;
 }
 
@@ -1017,6 +1314,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
     let activeCommentField = "body";
 
     function refreshSelection(fieldName, input) {
+      // Comments store field identity and offsets so hover handling can restore the exact text in the matching editor field.
       const start = input.selectionStart;
       const end = input.selectionEnd;
       const text = input.value.slice(start, end).trim();
@@ -1139,6 +1437,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
     };
   }
 
+  // Autosave existing drafts only; create and publish actions remain explicit to avoid treating editing as publishing.
   let saveTimer;
   [titleInput, summaryInput, bodyInput, editorNoteInput, imageInput, orderInput].forEach(input => {
     input.addEventListener("input", () => {
@@ -1326,6 +1625,7 @@ function mountEditor(user, permissions, posts) {
       });
 
       if (permissions.canEdit) {
+        // Rebuild contiguous order values before a batch commit so every card stays deterministically sorted after the move.
         card.draggable = true;
         card.classList.add("is-draggable");
         card.addEventListener("dragstart", (event) => {
@@ -1396,6 +1696,7 @@ async function initializeNewsEditor() {
   const container = document.querySelector("[data-news-editor]");
   let activeEditor;
 
+  // Dispose auth-specific template/post/comment listeners before switching accounts to prevent stale subscriptions.
   onAuthStateChanged(auth, async (user) => {
     activeEditor?.dispose();
     activeEditor = undefined;

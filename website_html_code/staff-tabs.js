@@ -38,6 +38,7 @@ function normalizeDisplayName(name) {
 }
 
 function normalizeStaffData(rawData) {
+  // Normalize raw role strings once so leader, head, junior, and normal team classifications share the same rules.
   const members = Object.entries(rawData)
     .filter(([, record]) => record
       && typeof record === "object"

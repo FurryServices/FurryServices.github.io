@@ -85,6 +85,7 @@ function renderPost(post) {
 }
 
 const publishedNews = query(collection(db, "news"), where("published", "==", true));
+// Sort locally so display order can be client-controlled while Firestore remains the live source of published posts.
 onSnapshot(publishedNews, (snapshot) => {
   const posts = snapshot.docs
     .map((document) => ({ id: document.id, ...document.data() }))

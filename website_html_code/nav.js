@@ -274,6 +274,7 @@ function renderItems(items, panel, isRoot = false) {
 }
 
 function applyNavigationPermissions(claims = {}, firestorePermissions = {}) {
+  // Hidden navigation entries are presentation gating only; every protected page also relies on Firebase Auth/rules.
   const permissions = Array.isArray(claims.permissions) ? claims.permissions : [];
   const isAdmin = claims.admin === true
     || claims.role === "admin"

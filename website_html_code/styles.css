@@ -1678,6 +1678,61 @@ body {
   min-height: 120px;
 }
 
+/* Keep formula completions anchored to their editor without covering sibling logic blocks. */
+.news-formula-editor {
+  position: relative;
+  min-width: 0;
+}
+
+.news-formula-editor > textarea {
+  width: 100%;
+}
+
+.news-formula-suggestions {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% - 4px);
+  right: 0;
+  left: 0;
+  display: grid;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 4px;
+  background: #211b2b;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.news-formula-suggestions[hidden] {
+  display: none;
+}
+
+.news-formula-suggestion {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: var(--white);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.news-formula-suggestion[aria-selected="true"],
+.news-formula-suggestion:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.news-formula-suggestion span {
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 12px;
+}
+
 .news-template-code-editor-actions {
   display: flex;
   flex-wrap: wrap;

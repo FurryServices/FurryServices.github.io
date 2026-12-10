@@ -32,6 +32,7 @@ function showAccessMessage(message) {
 }
 
 function isAdmin(user, claims, permissions) {
+  // Support current profile fields and legacy claim formats so chat access does not depend on one permission shape.
   const claimedAdmin = claims.admin === true
     || claims.role === "admin"
     || (Array.isArray(claims.permissions) && claims.permissions.includes("admin"));
@@ -113,6 +114,7 @@ function mountChat(user, profile) {
   container.replaceChildren(chat);
 
   const messagesQuery = query(collection(db, "admin_chat"), orderBy("createdAt", "asc"), limit(100));
+  // This live listener is the source of truth for the feed; Firestore rules still enforce who may read or send.
   onSnapshot(messagesQuery, (snapshot) => {
     feed.replaceChildren(...snapshot.docs.map((messageDoc) => renderMessage(messageDoc.data())));
     feed.scrollTop = feed.scrollHeight;

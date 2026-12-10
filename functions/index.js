@@ -45,6 +45,7 @@ function claimsGrantAdmin(claims = {}) {
 async function requireAdmin(request) {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to manage accounts.");
 
+  // Accept both legacy/custom claim shapes and the Firestore profile so authorization remains consistent during claim migration.
   const claims = request.auth.token || {};
   if (claimsGrantAdmin(claims)) return request.auth.uid;
 
@@ -70,6 +71,7 @@ async function syncAdminClaim(uid, userPermissions) {
   const user = await auth.getUser(uid);
   const claims = { ...(user.customClaims || {}) };
 
+  // Preserve unrelated custom claims while removing only legacy admin indicators when the profile is demoted.
   if (userPermissions["is admin"]) {
     claims.admin = true;
   } else {
@@ -135,6 +137,7 @@ exports.createManagedAccount = onCall(callableOptions, async (request) => {
 
   let user;
   try {
+    // Create Auth first, then claims and the profile; a partial failure removes the Auth account rather than leaving an orphan.
     user = await auth.createUser({ email, password, displayName, emailVerified: false });
     await syncAdminClaim(user.uid, permissions);
     await db.collection("users").doc(user.uid).set({
@@ -165,6 +168,7 @@ exports.updateManagedUserPermissions = onCall(callableOptions, async (request) =
   if (!uid) throw new HttpsError("invalid-argument", "A user ID is required.");
 
   const permissions = normalizePermissions(request.data?.permissions);
+  // This server-side check prevents an admin from accidentally locking themselves out of account management.
   if (uid === adminUid && !permissions["is admin"]) {
     throw new HttpsError("failed-precondition", "You cannot remove your own Admin permission.");
   }

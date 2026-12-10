@@ -3,6 +3,7 @@ export function escapeText(value) {
 }
 
 function appendInline(container, text) {
+  // Parse inline tokens into real DOM nodes instead of inserting HTML, preventing user Markdown from becoming executable markup.
   const pattern = /(\!\[([^\]]*)\]\(([^)]+)\)|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*]+)\*|_([^_]+)_|`([^`]+)`|~~([^~]+)~~|<u>([^<]+)<\/u>|<s>([^<]+)<\/s>|\[size=(small|normal|large|xl)\]([^[]+)\[\/size\]|\[font=(Georgia|Trebuchet MS|Courier New)\](.*?)\[\/font\])/g;
   let cursor = 0;
 

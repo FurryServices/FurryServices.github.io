@@ -24,6 +24,7 @@
   }
 
   function stopRotation() {
+    // Clear and replace the interval whenever playback state or the gallery changes to avoid duplicate timers.
     window.clearInterval(rotationTimer);
     rotationTimer = undefined;
   }
@@ -47,6 +48,7 @@
   }
 
   function moveBy(offset) {
+    // Modulo navigation wraps both directions across the manifest instead of clamping at the endpoints.
     currentIndex = (currentIndex + offset + images.length) % images.length;
     updateImage();
     startRotation();

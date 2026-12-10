@@ -116,6 +116,7 @@ async function initializeAccount() {
   async function reauthenticateUser(user, currentPassword) {
     const providerIds = user.providerData.map((provider) => provider.providerId);
 
+    // Sensitive profile changes require provider-compatible reauthentication before Firebase accepts them.
     if (providerIds.includes("password")) {
       if (!currentPassword) throw Object.assign(new Error(), { code: "auth/current-password-required" });
       const credential = authSdk.EmailAuthProvider.credential(user.email, currentPassword);
@@ -192,6 +193,7 @@ async function initializeAccount() {
         profileForm.addEventListener("submit", async (event) => {
           event.preventDefault();
           try {
+            // Validate and upload the optional file first, then update the public Auth profile in the same save operation.
             let nextPhotoUrl = photoUrl.input.value.trim() || null;
             const file = uploadInput.files?.[0];
 
@@ -410,6 +412,7 @@ async function initializeAccount() {
   }
 
   authSdk.onAuthStateChanged(auth, async (user) => {
+    // Claims and the self-profile are loaded separately so UI permissions can fall back to Firestore if claim refresh fails.
     updateAccountButton(user);
     render(user);
 
