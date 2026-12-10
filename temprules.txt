@@ -195,7 +195,7 @@ service cloud.firestore {
 
     // Templates are shared assets with separate AddTemplate, EditTemplate, and RemoveTemplate capabilities.
     match /news_templates/{templateId} {
-      allow read: if hasNewsPermission('AddTemplate') || hasNewsPermission('EditTemplate') || hasNewsPermission('RemoveTemplate') || isAdmin();
+      allow read: if hasNewsPermission('canCreate') || hasNewsPermission('AddTemplate') || hasNewsPermission('EditTemplate') || hasNewsPermission('RemoveTemplate') || isAdmin();
       allow create: if (hasNewsPermission('AddTemplate') || isAdmin())
         && request.resource.data.keys().hasOnly(['name', 'titleTemplate', 'summaryTemplate', 'bodyTemplate', 'logic', 'fillFields', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
         && request.resource.data.keys().hasAll(['name', 'titleTemplate', 'summaryTemplate', 'bodyTemplate', 'logic', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
