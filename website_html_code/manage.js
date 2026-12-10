@@ -32,6 +32,7 @@ const permissionGroups = [
       ["canDeletMembers", "Delete staff member profiles"],
       ["canEditMembers", "Edit staff member profiles"],
       ["canEditMemberPermissions", "Change staff member permissions"],
+      ["StaffChat", "Access Staff Chat"],
     ],
   },
 ];

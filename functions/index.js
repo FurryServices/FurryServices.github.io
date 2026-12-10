@@ -1,6 +1,7 @@
 const { getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { FieldValue, getFirestore } = require("firebase-admin/firestore");
+const { FieldPath, FieldValue, getFirestore } = require("firebase-admin/firestore");
+const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { HttpsError, onCall } = require("firebase-functions/v2/https");
 
 if (getApps().length === 0) initializeApp();
@@ -21,6 +22,7 @@ const permissionFields = {
     "canDeletMembers",
     "canEditMembers",
     "canEditMemberPermissions",
+    "StaffChat",
   ],
 };
 
@@ -33,9 +35,51 @@ function normalizePermissions(value = {}) {
   const normalized = { "is admin": value["is admin"] === true };
   for (const [group, fields] of Object.entries(permissionFields)) {
     const source = value[group] && typeof value[group] === "object" ? value[group] : {};
-    normalized[group] = Object.fromEntries(fields.map((field) => [field, source[field] === true]));
+    normalized[group] = Object.fromEntries(fields.map((field) => [
+      field,
+      field === "StaffChat"
+        ? source.StaffChat === true || source.AdminChat === true
+        : source[field] === true,
+    ]));
   }
   return normalized;
+}
+
+// Identify profiles missing any supported boolean so schema defaults can be safely backfilled.
+function hasCompletePermissions(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || typeof value["is admin"] !== "boolean") {
+    return false;
+  }
+
+  return Object.entries(permissionFields).every(([group, fields]) => {
+    const groupPermissions = value[group];
+    return groupPermissions
+      && typeof groupPermissions === "object"
+      && !Array.isArray(groupPermissions)
+      && fields.every((field) => typeof groupPermissions[field] === "boolean");
+  });
+}
+
+// Fill absent keys in a transaction so concurrent permission grants are preserved instead of overwritten by defaults.
+async function ensureUserPermissions(userReference) {
+  return db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(userReference);
+    if (!snapshot.exists) return { permissions: null, updated: false };
+
+    const storedPermissions = snapshot.data().permissions;
+    const currentPermissions = storedPermissions
+      && typeof storedPermissions === "object"
+      && !Array.isArray(storedPermissions)
+      ? storedPermissions
+      : {};
+    if (hasCompletePermissions(currentPermissions)) {
+      return { permissions: currentPermissions, updated: false };
+    }
+
+    const permissions = normalizePermissions(currentPermissions);
+    transaction.update(userReference, { permissions });
+    return { permissions, updated: true };
+  });
 }
 
 // Recognize the admin claim formats already issued by older deployments during migration.
@@ -97,20 +141,62 @@ async function syncAdminClaim(uid, userPermissions) {
 exports.listManagedUsers = onCall(callableOptions, async (request) => {
   await requireAdmin(request);
   const snapshot = await db.collection("users").get();
+  const users = await Promise.all(snapshot.docs.map(async (document) => {
+    const data = document.data();
+    const permissionResult = hasCompletePermissions(data.permissions)
+      ? { permissions: normalizePermissions(data.permissions), updated: false }
+      : await ensureUserPermissions(document.ref);
+
+    return {
+      uid: document.id,
+      name: data.name || data.displayName || data.username || data.email || "Unnamed account",
+      displayName: data.displayName || data.name || "",
+      username: data.username || null,
+      email: data.email || null,
+      authType: data.authType || (data.email ? "email" : "username"),
+      permissions: permissionResult.permissions || normalizePermissions({}),
+    };
+  }));
+
   return {
-    users: snapshot.docs.map((document) => {
-      const data = document.data();
-      return {
-        uid: document.id,
-        name: data.name || data.displayName || data.username || data.email || "Unnamed account",
-        displayName: data.displayName || data.name || "",
-        username: data.username || null,
-        email: data.email || null,
-        authType: data.authType || (data.email ? "email" : "username"),
-        permissions: normalizePermissions(data.permissions || {}),
-      };
-    }),
+    users,
   };
+});
+
+// Initialize newly created self-service profiles with the same all-false defaults used by managed accounts.
+exports.initializeUserPermissions = onDocumentCreated({
+  document: "users/{userId}",
+  region: "us-central1",
+}, async (event) => {
+  if (event.data) await ensureUserPermissions(event.data.ref);
+});
+
+// Backfill every existing profile in bounded pages without replacing permissions that are already set.
+exports.migrateExistingUserPermissions = onCall({
+  ...callableOptions,
+  timeoutSeconds: 540,
+}, async (request) => {
+  await requireAdmin(request);
+
+  const usersReference = db.collection("users");
+  let cursor = null;
+  let scanned = 0;
+  let updated = 0;
+
+  while (true) {
+    let query = usersReference.orderBy(FieldPath.documentId()).limit(400);
+    if (cursor) query = query.startAfter(cursor);
+
+    const snapshot = await query.get();
+    if (snapshot.empty) break;
+
+    const results = await Promise.all(snapshot.docs.map((document) => ensureUserPermissions(document.ref)));
+    scanned += snapshot.size;
+    updated += results.filter((result) => result?.updated).length;
+    cursor = snapshot.docs[snapshot.docs.length - 1];
+  }
+
+  return { scanned, updated };
 });
 
 // Create Auth identity, admin claims, and the matching profile as one guarded workflow with rollback on partial failure.

@@ -38,7 +38,7 @@ const navigationItems = [
     id: "Manage",
     label: "Manage",
     permissions: [
-      "Team.AdminChat",
+      "Team.StaffChat",
       "News.canCreate",
       "News.canEdit",
       "News.canDelete",
@@ -48,7 +48,7 @@ const navigationItems = [
       "News.RemoveTemplate",
     ],
     items: [
-      { type: "link", label: "Admin Chat", path: "sites/manage.html", permission: "Team.AdminChat" },
+      { type: "link", label: "Staff Chat", path: "sites/manage.html", permission: "Team.StaffChat" },
       {
         type: "link",
         label: "News Editor",
@@ -304,7 +304,11 @@ function applyNavigationPermissions(claims = {}, firestorePermissions = {}) {
       ...(item.permissions || []),
     ];
     const allowed = isAdmin || requiredPermissions.some((permission) =>
-      permissions.includes(permission) || hasPermission(firestorePermissions, permission));
+      permissions.includes(permission)
+      || hasPermission(firestorePermissions, permission)
+      || (permission === "Team.StaffChat" && (
+        permissions.includes("Team.AdminChat") || hasPermission(firestorePermissions, "Team.AdminChat")
+      )));
     entry.hidden = !allowed;
     groupButton.inert = !allowed;
     groupButton.setAttribute("aria-hidden", String(!allowed));

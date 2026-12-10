@@ -33,13 +33,16 @@ function showAccessMessage(message) {
   container.replaceChildren(element("p", "staff-empty", message));
 }
 
-// Combine current profile permissions and legacy claims because chat deployments may contain either format.
-function isAdmin(user, claims, permissions) {
-  // Support current profile fields and legacy claim formats so chat access does not depend on one permission shape.
+// Combine Admin status and current or legacy chat permissions because deployed profiles may use either key.
+function hasChatAccess(user, claims, permissions) {
+  // Support both StaffChat and its former AdminChat key while reading profile fields and custom claims.
   const claimedAdmin = claims.admin === true
     || claims.role === "admin"
     || (Array.isArray(claims.permissions) && claims.permissions.includes("admin"));
-  const chatPermission = claims.permissions?.Team?.AdminChat === true
+  const chatPermission = claims.permissions?.Team?.StaffChat === true
+    || (Array.isArray(claims.permissions) && claims.permissions.includes("Team.StaffChat"))
+    || permissions?.Team?.StaffChat === true
+    || claims.permissions?.Team?.AdminChat === true
     || (Array.isArray(claims.permissions) && claims.permissions.includes("Team.AdminChat"))
     || permissions?.Team?.AdminChat === true;
   return claimedAdmin || permissions?.["is admin"] === true || chatPermission;
@@ -49,7 +52,7 @@ function isAdmin(user, claims, permissions) {
 function renderMessage(message) {
   const card = element("article", "admin-chat-message");
   const heading = element("div", "admin-chat-message-heading");
-  const sender = element("strong", "", message.senderName || "Admin");
+  const sender = element("strong", "", message.senderName || "Staff");
   const time = element("time", "");
 
   if (message.createdAt?.toDate) {
@@ -71,11 +74,11 @@ function mountChat(user, profile) {
   const status = element("p", "admin-chat-status");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
-  status.textContent = "Connected to Admin Chat.";
+  status.textContent = "Connected to Staff Chat.";
 
   const feed = element("div", "admin-chat-feed");
   feed.setAttribute("role", "log");
-  feed.setAttribute("aria-label", "Admin chat messages");
+  feed.setAttribute("aria-label", "Staff Chat messages");
   feed.setAttribute("aria-live", "polite");
   feed.setAttribute("aria-relevant", "additions");
 
@@ -84,7 +87,7 @@ function mountChat(user, profile) {
   input.name = "message";
   input.rows = 2;
   input.maxLength = maxMessageLength;
-  input.placeholder = "Write a message to the Admins…";
+  input.placeholder = "Write a message to Staff Chat…";
   input.setAttribute("aria-label", "Chat message");
   input.required = true;
 
@@ -103,14 +106,14 @@ function mountChat(user, profile) {
       await addDoc(collection(db, "admin_chat"), {
         text,
         senderId: user.uid,
-        senderName: profile.name || profile.displayName || user.displayName || "Admin",
+        senderName: profile.name || profile.displayName || user.displayName || "Staff",
         createdAt: serverTimestamp(),
       });
       input.value = "";
       status.textContent = "Message sent.";
       input.focus();
     } catch {
-      status.textContent = "Could not send. Check that the Admin Chat rules are published.";
+      status.textContent = "Could not send. Check that the Staff Chat rules are published.";
     } finally {
       send.disabled = false;
     }
@@ -126,14 +129,14 @@ function mountChat(user, profile) {
     feed.scrollTop = feed.scrollHeight;
   }, () => {
     feed.replaceChildren();
-    status.textContent = "Could not load messages. Check that the Admin Chat rules are published.";
+    status.textContent = "Could not load messages. Check that the Staff Chat rules are published.";
   });
 }
 
 // Resolve Auth and profile permissions before opening the protected chat listener.
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
-    showAccessMessage("Sign in with an Admin account to access Admin Chat.");
+    showAccessMessage("Sign in with an account that has Staff Chat access.");
     return;
   }
 
@@ -144,8 +147,8 @@ onAuthStateChanged(auth, async (user) => {
     ]);
     const permissions = profileSnapshot.exists() ? profileSnapshot.data().permissions : {};
 
-    if (!isAdmin(user, token.claims, permissions)) {
-      showAccessMessage("Admin permission is required to view Admin Chat.");
+    if (!hasChatAccess(user, token.claims, permissions)) {
+      showAccessMessage("Staff Chat permission is required to view Staff Chat.");
       return;
     }
 

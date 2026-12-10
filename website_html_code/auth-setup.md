@@ -34,15 +34,15 @@ await getAuth().setCustomUserClaims(uid, { admin: true });
 
 The user must sign in again or refresh their ID token before the menu updates. Hiding a menu item is only a UI convenience; protect every management page and Firestore operation with Firebase Security Rules or trusted server checks as well.
 
-## Admin Chat
+## Staff Chat
 
-The Manage navbar opens a static Admin Chat at `sites/manage.html`. It uses Firestore directly; Cloud Functions and the Blaze plan are not required for chat.
+The Manage navbar opens Staff Chat at `sites/manage.html`. It uses Firestore directly; Cloud Functions and the Blaze plan are not required for chat.
 
 1. Publish the Firestore rules from `temprules.txt` in Firebase Console > Firestore Database > Rules.
-2. Grant chat-only access by setting `users/{uid}.permissions.Team.AdminChat` to `true`. For full Admin access, set `users/{uid}.permissions.is admin` to `true` or grant the Admin Auth claim using a trusted Firebase Admin SDK environment.
-3. Keep the `admin_chat` rules in place: only users with Admin or `Team.AdminChat` permission can read and post; message size is limited, and posted sender IDs must match the signed-in user.
+2. Grant chat-only access by enabling **Access Staff Chat** in the account's Team permissions. The stored permission is `users/{uid}.permissions.Team.StaffChat`. For full Admin access, set `users/{uid}.permissions.is admin` to `true` or grant the Admin Auth claim using a trusted Firebase Admin SDK environment.
+3. Keep the `admin_chat` rules in place: only users with Admin or `Team.StaffChat` permission can read and post; message size is limited, and posted sender IDs must match the signed-in user. Existing `Team.AdminChat` grants remain accepted during the rename.
 
-The client also hides Manage for non-Admins, but the Firestore rules are what protect chat data. Do not rely on menu visibility as the security check.
+The client also hides Manage for users without Staff Chat or Admin access, but the Firestore rules are what protect chat data. Do not rely on menu visibility as the security check.
 
 ## News
 

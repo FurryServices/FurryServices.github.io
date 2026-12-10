@@ -26,13 +26,16 @@ service cloud.firestore {
       );
     }
 
-    // Admin Chat is available to global admins or staff with the dedicated Team permission.
-    function canUseAdminChat() {
+    // Staff Chat is available to global admins or users with the dedicated permission; accept the former key during the rename.
+    function canUseStaffChat() {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return isAdmin() || (
         signedIn()
         && exists(userPath)
-        && get(userPath).data.get('permissions', {}).get('Team', {}).get('AdminChat', false) == true
+        && (
+          get(userPath).data.get('permissions', {}).get('Team', {}).get('StaffChat', false) == true
+          || get(userPath).data.get('permissions', {}).get('Team', {}).get('AdminChat', false) == true
+        )
       );
     }
 
@@ -110,10 +113,10 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Chat reads and creates require Admin Chat access; messages are immutable after creation.
+    // Chat reads and creates require Staff Chat access; messages are immutable after creation.
     match /admin_chat/{messageId} {
-      allow read: if canUseAdminChat();
-      allow create: if canUseAdminChat()
+      allow read: if canUseStaffChat();
+      allow create: if canUseStaffChat()
         && request.resource.data.keys().hasOnly(['text', 'senderId', 'senderName', 'createdAt'])
         && request.resource.data.keys().hasAll(['text', 'senderId', 'senderName', 'createdAt'])
         && request.resource.data.senderId == request.auth.uid
