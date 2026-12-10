@@ -1,1 +1,14 @@
-{}
+{
+  "6ac1771dc90c4d228dc89d646027220a": {
+    "name": "Vexari",
+    "picture": "https://cdn.discordapp.com/avatars/496722557454778368/f1f57bdba6033eb54912a7530d48aa0a.png?size=1024",
+    "role": "CEO",
+    "veteran": "false"
+  },
+  "7a1faf0323e0462691988e87cf41d075": {
+    "name": "GaelTheProtogen{Fauntastic2027}",
+    "picture": "https://cdn.discordapp.com/avatars/982682335688396820/a_65d91a9763cf8fa005a66bbbcbb0844c.gif?size=1024",
+    "role": "Discord Mod, Drive Mod",
+    "veteran": "true"
+  }
+}
