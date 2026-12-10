@@ -7,6 +7,7 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const functions = getFunctions(app, "us-central1");
 const container = document.querySelector("[data-manage-app]");
+// Keep this list aligned with the backend allowlist so the permission editor cannot write unsupported keys.
 const permissionGroups = [
   {
     key: "News",
@@ -16,6 +17,10 @@ const permissionGroups = [
       ["canEdit", "Edit news"],
       ["canDelete", "Delete news"],
       ["canPublis", "Publish news"],
+      // Template lifecycle access is separate from changing or publishing News posts.
+      ["AddTemplate", "Add templates"],
+      ["EditTemplate", "Edit templates"],
+      ["RemoveTemplate", "Remove templates"],
     ],
   },
   {

@@ -1043,9 +1043,9 @@ function createTemplateManager(user, permissions, status) {
     addFillField,
   );
 
-  // Remove this field row so it is omitted from the template's next saved fillFields array.
-  // Removing the row also removes it from the ordered field array on the next save.
+  // Hide the form unless the user can add templates; editors can reveal it when they open an existing template.
   const fields = element("div", "news-template-fields");
+  fields.hidden = !permissions.canAddTemplate;
   fields.append(
     element("label", "account-field", "Name"), nameInput,
     element("label", "account-field", "Placeholder fields"), fillFieldsEditor,
@@ -1057,11 +1057,18 @@ function createTemplateManager(user, permissions, status) {
 
   let editingId = null;
   const save = makeButton("Create template", "account-action");
+  save.hidden = !permissions.canAddTemplate;
   const cancel = makeButton("Cancel edit", "account-action");
   cancel.hidden = true;
 
-  // Validate the name before writing, then save one normalized template record for either create or edit.
+  // Validate name and capability before writing, using AddTemplate for new records and EditTemplate for existing ones.
   save.addEventListener("click", async () => {
+    const canSaveTemplate = editingId ? permissions.canEditTemplate : permissions.canAddTemplate;
+    if (!canSaveTemplate) {
+      status.textContent = "You do not have permission to save this template.";
+      status.classList.add("is-error");
+      return;
+    }
     if (!nameInput.value.trim()) {
       status.textContent = "Template name is required.";
       status.classList.add("is-error");
@@ -1099,6 +1106,8 @@ function createTemplateManager(user, permissions, status) {
       editingId = null;
       save.textContent = "Create template";
       cancel.hidden = true;
+      fields.hidden = !permissions.canAddTemplate;
+      save.hidden = !permissions.canAddTemplate;
     } catch (error) {
       status.textContent = explainError(error);
       status.classList.add("is-error");
@@ -1118,6 +1127,8 @@ function createTemplateManager(user, permissions, status) {
     fillFieldsList.replaceChildren();
     save.textContent = "Create template";
     cancel.hidden = true;
+    fields.hidden = !permissions.canAddTemplate;
+    save.hidden = !permissions.canAddTemplate;
   });
 
   const list = element("div", "news-template-list");
@@ -1130,11 +1141,13 @@ function createTemplateManager(user, permissions, status) {
       .forEach(template => {
         const row = element("div", "news-template-row");
         row.append(element("strong", "", template.name));
-        if (permissions.canEdit) {
+        if (permissions.canEditTemplate) {
           const edit = makeButton("Edit", "news-template-action");
           // Load the selected template and preserve saved placeholder ordering while rebuilding its editable rows.
           edit.addEventListener("click", () => {
             editingId = template.id;
+            fields.hidden = false;
+            save.hidden = false;
             nameInput.value = template.name || "";
             titleInput.value = template.titleTemplate || "";
             summaryInput.value = template.summaryTemplate || "";
@@ -1149,7 +1162,7 @@ function createTemplateManager(user, permissions, status) {
           });
           row.append(edit);
         }
-        if (permissions.canDelete) {
+        if (permissions.canRemoveTemplate) {
           const remove = makeButton("Delete", "news-template-action news-template-delete");
           // Confirm destructive template removal because existing drafts may still rely on its IDs and output markers.
           remove.addEventListener("click", async () => {
@@ -1605,7 +1618,8 @@ function mountEditor(user, permissions, posts) {
     toolbar.append(createDetails);
   }
 
-  if (permissions.canCreate || permissions.canEdit || permissions.canDelete) {
+  // Mount template management independently from post permissions so template-only staff can use assigned tools.
+  if (permissions.canAddTemplate || permissions.canEditTemplate || permissions.canRemoveTemplate) {
     const templateManager = createTemplateManager(user, permissions, status);
     if (templateManager.unsubscribe) subscriptions.push(templateManager.unsubscribe);
     toolbar.append(templateManager);
@@ -1843,6 +1857,9 @@ async function initializeNewsEditor() {
         canEdit: isAdmin || newsPermissions.canEdit === true,
         canDelete: isAdmin || newsPermissions.canDelete === true,
         canPublish: isAdmin || newsPermissions.canPublis === true,
+        canAddTemplate: isAdmin || newsPermissions.AddTemplate === true,
+        canEditTemplate: isAdmin || newsPermissions.EditTemplate === true,
+        canRemoveTemplate: isAdmin || newsPermissions.RemoveTemplate === true,
       };
 
       if (!Object.values(permissions).some(Boolean)) {

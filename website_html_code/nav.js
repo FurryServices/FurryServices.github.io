@@ -43,6 +43,9 @@ const navigationItems = [
       "News.canEdit",
       "News.canDelete",
       "News.canPublis",
+      "News.AddTemplate",
+      "News.EditTemplate",
+      "News.RemoveTemplate",
     ],
     items: [
       { type: "link", label: "Admin Chat", path: "sites/manage.html", permission: "Team.AdminChat" },
@@ -50,7 +53,7 @@ const navigationItems = [
         type: "link",
         label: "News Editor",
         path: "sites/manage-news.html",
-        permissions: ["News.canCreate", "News.canEdit", "News.canDelete", "News.canPublis"],
+        permissions: ["News.canCreate", "News.canEdit", "News.canDelete", "News.canPublis", "News.AddTemplate", "News.EditTemplate", "News.RemoveTemplate"],
       },
     ],
   },

@@ -52,5 +52,8 @@ The public News page reads only posts whose `published` field is `true`. The New
 - `canEdit`: change post content and order, including drag-and-drop ordering.
 - `canDelete`: delete posts.
 - `canPublis`: publish and unpublish posts. This spelling matches the existing permission data.
+- `AddTemplate`: create reusable News templates.
+- `EditTemplate`: update saved News templates.
+- `RemoveTemplate`: delete saved News templates.
 
 Publish the rules in `temprules.txt` in Firebase Console > Firestore Database > Rules. Firestore rules enforce each action independently; hiding the editor link is not a security boundary. New posts start as drafts and must be published by a user with `canPublis` before appearing on the public News page.

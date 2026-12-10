@@ -132,7 +132,10 @@ service cloud.firestore {
         || hasNewsPermission('canCreate')
         || hasNewsPermission('canEdit')
         || hasNewsPermission('canDelete')
-        || hasNewsPermission('canPublis');
+        || hasNewsPermission('canPublis')
+        || hasNewsPermission('AddTemplate')
+        || hasNewsPermission('EditTemplate')
+        || hasNewsPermission('RemoveTemplate');
 
       allow create: if hasNewsPermission('canCreate')
         && validNewsPost(request.resource.data)
@@ -157,22 +160,24 @@ service cloud.firestore {
       allow delete: if hasNewsPermission('canDelete');
     }
 
-    // Templates are shared editor assets, with create/edit/delete tied to their corresponding News permissions.
+    // Templates are shared assets with separate AddTemplate, EditTemplate, and RemoveTemplate capabilities.
     match /news_templates/{templateId} {
-      allow read: if hasNewsPermission('canCreate') || hasNewsPermission('canEdit') || hasNewsPermission('canDelete') || hasNewsPermission('canPublis') || isAdmin();
-      allow create: if (hasNewsPermission('canCreate') || hasNewsPermission('canEdit') || isAdmin())
+      allow read: if hasNewsPermission('AddTemplate') || hasNewsPermission('EditTemplate') || hasNewsPermission('RemoveTemplate') || isAdmin();
+      allow create: if (hasNewsPermission('AddTemplate') || isAdmin())
         && request.resource.data.keys().hasOnly(['name', 'titleTemplate', 'summaryTemplate', 'bodyTemplate', 'logic', 'fillFields', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
         && request.resource.data.keys().hasAll(['name', 'titleTemplate', 'summaryTemplate', 'bodyTemplate', 'logic', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 80
+        && (!request.resource.data.keys().hasAny(['fillFields']) || request.resource.data.fillFields is list)
         && request.resource.data.authorId == request.auth.uid;
-      allow update: if (hasNewsPermission('canEdit') || isAdmin())
+      allow update: if (hasNewsPermission('EditTemplate') || isAdmin())
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'titleTemplate', 'summaryTemplate', 'bodyTemplate', 'logic', 'fillFields', 'updatedAt'])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
-        && request.resource.data.name.size() <= 80;
-      allow delete: if hasNewsPermission('canDelete') || isAdmin();
+        && request.resource.data.name.size() <= 80
+        && (!request.resource.data.keys().hasAny(['fillFields']) || request.resource.data.fillFields is list);
+      allow delete: if hasNewsPermission('RemoveTemplate') || isAdmin();
     }
 
     // Keep editorial notes private to authorized staff and limit updates to resolution state.

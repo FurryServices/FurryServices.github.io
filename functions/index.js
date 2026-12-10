@@ -13,7 +13,8 @@ const callableOptions = {
 };
 
 const permissionFields = {
-  News: ["canCreate", "canEdit", "canDelete", "canPublis"],
+  // Keep template lifecycle capabilities independent from post creation, editing, deletion, and publishing.
+  News: ["canCreate", "canEdit", "canDelete", "canPublis", "AddTemplate", "EditTemplate", "RemoveTemplate"],
   Team: [
     "canCreatMembers",
     "canCreatMembersWithoutEmail",
