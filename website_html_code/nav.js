@@ -35,8 +35,8 @@ const navigationItems = [
   },
   {
     type: "group",
-    id: "Manage",
-    label: "Manage",
+    id: "Team Section",
+    label: "Team Section",
     permissions: [
       "Team.StaffChat",
       "News.canCreate",
@@ -48,7 +48,7 @@ const navigationItems = [
       "News.RemoveTemplate",
     ],
     items: [
-      { type: "link", label: "Staff Chat", path: "sites/manage.html", permission: "Team.StaffChat" },
+      { type: "link", label: "Staff Chat", path: "sites/staff_chat.html", permission: "Team.StaffChat" },
       {
         type: "link",
         label: "News Editor",
