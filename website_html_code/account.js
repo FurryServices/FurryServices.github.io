@@ -435,6 +435,26 @@ async function initializeAccount() {
     dialog.replaceChildren(content);
   }
 
+  // Create a basic self-owned profile only when absent; the transaction prevents first-login setup from overwriting an admin-managed document.
+  async function ensureUserProfile(user) {
+    const profileReference = firestoreSdk.doc(database, "users", user.uid);
+    return firestoreSdk.runTransaction(database, async (transaction) => {
+      const profileSnapshot = await transaction.get(profileReference);
+      if (profileSnapshot.exists()) return profileSnapshot.data();
+
+      const profile = {
+        role: "user",
+        displayName: user.displayName || "",
+        photoURL: user.photoURL || null,
+        email: user.email || null,
+        createdAt: firestoreSdk.serverTimestamp(),
+        updatedAt: firestoreSdk.serverTimestamp(),
+      };
+      transaction.set(profileReference, profile);
+      return profile;
+    });
+  }
+
   // Broadcast the latest user, token claims, and self-profile permissions for shared UI without making them authoritative.
   authSdk.onAuthStateChanged(auth, async (user) => {
     // Claims and the self-profile are loaded separately so UI permissions can fall back to Firestore if claim refresh fails.
@@ -451,15 +471,15 @@ async function initializeAccount() {
       }
 
       try {
-        const profileSnapshot = await firestoreSdk.getDoc(
-          firestoreSdk.doc(database, "users", user.uid),
-        );
-        const profilePermissions = profileSnapshot.exists() ? profileSnapshot.data().permissions : null;
+        const profile = await ensureUserProfile(user);
+        const profilePermissions = profile.permissions || null;
         if (profilePermissions && typeof profilePermissions === "object" && !Array.isArray(profilePermissions)) {
           firestorePermissions = profilePermissions;
         }
-      } catch {
+      } catch (error) {
         firestorePermissions = {};
+        // The account can still sign in, but this warning identifies a rules or network failure that blocked profile creation.
+        console.warn("Could not load or create the Firestore user profile.", error);
       }
     }
 
