@@ -20,6 +20,7 @@ const db = getFirestore(app);
 const container = document.querySelector("[data-admin-chat]");
 const maxMessageLength = 2000;
 
+// Create safe text-based elements for chat messages and status content.
 function element(tagName, className, text) {
   const node = document.createElement(tagName);
   if (className) node.className = className;
@@ -27,10 +28,12 @@ function element(tagName, className, text) {
   return node;
 }
 
+// Replace the chat surface with a single access or verification message when mounting is not allowed.
 function showAccessMessage(message) {
   container.replaceChildren(element("p", "staff-empty", message));
 }
 
+// Combine current profile permissions and legacy claims because chat deployments may contain either format.
 function isAdmin(user, claims, permissions) {
   // Support current profile fields and legacy claim formats so chat access does not depend on one permission shape.
   const claimedAdmin = claims.admin === true
@@ -42,6 +45,7 @@ function isAdmin(user, claims, permissions) {
   return claimedAdmin || permissions?.["is admin"] === true || chatPermission;
 }
 
+// Render one message and show a pending timestamp until Firestore provides the committed server time.
 function renderMessage(message) {
   const card = element("article", "admin-chat-message");
   const heading = element("div", "admin-chat-message-heading");
@@ -61,6 +65,7 @@ function renderMessage(message) {
   return card;
 }
 
+// Mount the chat UI for an already-authorized user; Firestore rules remain the final read/write boundary.
 function mountChat(user, profile) {
   const chat = element("section", "admin-chat");
   const status = element("p", "admin-chat-status");
@@ -86,6 +91,7 @@ function mountChat(user, profile) {
   const send = element("button", "admin-chat-send", "Send");
   send.type = "submit";
   form.append(input, send);
+  // Disable duplicate sends during the write and restore the form even when Firestore rejects the message.
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const text = input.value.trim();
@@ -114,7 +120,7 @@ function mountChat(user, profile) {
   container.replaceChildren(chat);
 
   const messagesQuery = query(collection(db, "admin_chat"), orderBy("createdAt", "asc"), limit(100));
-  // This live listener is the source of truth for the feed; Firestore rules still enforce who may read or send.
+  // Keep the newest bounded message window live and scroll to the bottom after each snapshot refresh.
   onSnapshot(messagesQuery, (snapshot) => {
     feed.replaceChildren(...snapshot.docs.map((messageDoc) => renderMessage(messageDoc.data())));
     feed.scrollTop = feed.scrollHeight;
@@ -124,6 +130,7 @@ function mountChat(user, profile) {
   });
 }
 
+// Resolve Auth and profile permissions before opening the protected chat listener.
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
     showAccessMessage("Sign in with an Admin account to access Admin Chat.");

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../website_html_code/styles.css?v=2">
 </head>
 <body class="directory-page">
+  <!-- The feed begins with a loading status and is replaced by the published-news Firestore listener. -->
   <main class="directory-main">
     <header class="directory-hero">
       <p class="directory-kicker">Updates from the pack</p>
@@ -19,6 +20,7 @@
       <p class="staff-empty">Loading news...</p>
     </section>
   </main>
+  <!-- Keep shared navigation and public-feed behavior in their separate reusable modules. -->
   <script src="../website_html_code/nav.js" defer></script>
   <script type="module" src="../website_html_code/news.js?v=2"></script>
 </body>

@@ -1,3 +1,4 @@
+/* Shared tokens and box sizing keep page components on one predictable visual foundation. */
 :root {
   color-scheme: dark;
   --white: #fff;
@@ -18,6 +19,7 @@ body {
   background: #211532;
 }
 
+/* The shared header floats above page content so each route can keep its own hero/layout. */
 .site-header {
   position: absolute;
   z-index: 2;
@@ -1091,6 +1093,7 @@ body {
   font-weight: 400;
 }
 
+/* Account management and Admin Chat share a constrained content width but own separate panels. */
 .manage-content {
   width: min(100% - 48px, 1180px);
   margin: 0 auto;
@@ -1530,6 +1533,7 @@ body {
   cursor: pointer;
 }
 
+/* News editor layout groups template controls, document editing, and comment review without nesting cards. */
 .news-editor {
   width: min(100% - 48px, 1180px);
   margin: 0 auto;
@@ -2077,6 +2081,7 @@ body {
   cursor: pointer;
 }
 
+/* Keep comments beside the editing document on wide screens and stack them beneath it on narrow screens. */
 .news-document-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;

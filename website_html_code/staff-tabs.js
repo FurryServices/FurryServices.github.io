@@ -4,6 +4,7 @@ const siteRoot = new URL("../", scriptUrl);
 const staffDataUrl = new URL("data/staff.json", scriptUrl);
 const SHOW_EMPTY_ROLE_SLOTS = false;
 
+// Create staff-page nodes with safe text content and a consistent class setup.
 function createElement(tagName, className, text) {
   const element = document.createElement(tagName);
   if (className) element.className = className;
@@ -29,14 +30,17 @@ const LEADER_DEFINITIONS = [
   { id: "heads", label: "Heads" },
 ];
 
+// Standardize punctuation and whitespace before matching role names against the configured aliases.
 function normalizeRoleText(role) {
   return role.toLowerCase().replaceAll(".", "").replace(/\s+/g, " ").trim();
 }
 
+// Normalize names for stable filtering when imported staff data contains visually equivalent Unicode spellings.
 function normalizeDisplayName(name) {
   return String(name).normalize("NFKC").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+// Convert the JSON staff map into member, leader, team, and veteran groups used by both staff pages.
 function normalizeStaffData(rawData) {
   // Normalize raw role strings once so leader, head, junior, and normal team classifications share the same rules.
   const members = Object.entries(rawData)
@@ -97,6 +101,7 @@ function normalizeStaffData(rawData) {
   return { currentMembers, leaders, teams, veterans };
 }
 
+// Connect each tab to its panel with ARIA relationships and the correct roving-tabindex state.
 function createTabButton(id, label, panelId, selected) {
   const button = createElement("button", "", label);
   button.id = id;
@@ -108,6 +113,7 @@ function createTabButton(id, label, panelId, selected) {
   return button;
 }
 
+// Create a panel whose initial visibility matches its associated tab's selected state.
 function createTabPanel(id, tabId, className, selected) {
   const panel = createElement("section", className);
   panel.id = id;
@@ -117,9 +123,11 @@ function createTabPanel(id, tabId, className, selected) {
   return panel;
 }
 
+// Provide click and arrow-key navigation while keeping only the selected tab in the normal tab sequence.
 function initializeTabList(tablist) {
   const tabs = [...tablist.querySelectorAll('[role="tab"]')];
 
+  // Update each linked panel and roving tab stop together so keyboard and pointer selection stay consistent.
   function activate(tab, moveFocus = false) {
     for (const candidate of tabs) {
       const selected = candidate === tab;
@@ -132,7 +140,9 @@ function initializeTabList(tablist) {
   }
 
   for (const tab of tabs) {
+    // Pointer activation changes the selected panel without forcing keyboard focus to move.
     tab.addEventListener("click", () => activate(tab));
+    // Implement the tab-list arrow/Home/End pattern and move focus only for keyboard navigation.
     tab.addEventListener("keydown", (event) => {
       const currentIndex = tabs.indexOf(tab);
       let nextIndex;
@@ -149,6 +159,7 @@ function initializeTabList(tablist) {
   }
 }
 
+// Render member cards from normalized records, optionally including historical roles for veterans.
 function createRoster(members, showFormerRoles = false) {
   const roster = createElement("div", "team-grid staff-roster");
 
@@ -178,6 +189,7 @@ function createRoster(members, showFormerRoles = false) {
   return roster;
 }
 
+// Build current staff leader/team views and place members without a recognized role in a separate section.
 function renderCurrentStaff(container, data) {
   const membersById = new Map(data.currentMembers.map((member) => [member.id, member]));
   const leaderRoles = LEADER_DEFINITIONS;
@@ -280,10 +292,12 @@ function renderCurrentStaff(container, data) {
   initializeTabList(teamTablist);
 }
 
+// Render former staff using the same normalized roster while retaining each member's historical roles.
 function renderVeterans(container, data) {
   container.replaceChildren(createRoster(data.veterans, true));
 }
 
+// Fetch and normalize the shared staff manifest once, then mount whichever current/veteran views exist on this page.
 async function loadStaffData() {
   const response = await fetch(staffDataUrl, { cache: "no-cache" });
   if (!response.ok) throw new Error(`Could not load staff data (${response.status}).`);

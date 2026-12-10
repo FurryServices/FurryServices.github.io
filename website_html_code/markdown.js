@@ -1,7 +1,9 @@
+// Keep this compatibility helper explicit for callers that need a string conversion before DOM insertion.
 export function escapeText(value) {
   return String(value);
 }
 
+// Convert supported inline syntax into DOM nodes so article text never gets injected as executable HTML.
 function appendInline(container, text) {
   // Parse inline tokens into real DOM nodes instead of inserting HTML, preventing user Markdown from becoming executable markup.
   const pattern = /(\!\[([^\]]*)\]\(([^)]+)\)|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*]+)\*|_([^_]+)_|`([^`]+)`|~~([^~]+)~~|<u>([^<]+)<\/u>|<s>([^<]+)<\/s>|\[size=(small|normal|large|xl)\]([^[]+)\[\/size\]|\[font=(Georgia|Trebuchet MS|Courier New)\](.*?)\[\/font\])/g;
@@ -74,6 +76,7 @@ function appendInline(container, text) {
   }
 }
 
+// Render the supported Markdown subset using text nodes and a small set of constructed elements.
 export function renderMarkdown(markdown, root) {
   root.replaceChildren();
   const source = String(markdown || "").replace(/\r\n/g, "\n");
@@ -88,6 +91,7 @@ export function renderMarkdown(markdown, root) {
       continue;
     }
 
+    // Consume a complete fenced block before resuming line parsing so code contents are never interpreted as Markdown.
     if (line.startsWith("```")) {
       const language = line.slice(3).trim();
       index += 1;

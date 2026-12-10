@@ -7,6 +7,7 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const feed = document.querySelector("[data-news-feed]");
 
+// Build public news elements from text content so article titles and summaries remain inert.
 function element(tagName, className, text) {
   const node = document.createElement(tagName);
   if (className) node.className = className;
@@ -14,6 +15,7 @@ function element(tagName, className, text) {
   return node;
 }
 
+// Reuse the article dialog for the selected post and restore focus to its card when the reader closes it.
 function openArticle(post, trigger) {
   const dialog = document.querySelector("#news-article-dialog") || element("dialog", "news-article-dialog");
   dialog.id = "news-article-dialog";
@@ -24,6 +26,7 @@ function openArticle(post, trigger) {
   const close = element("button", "news-article-close", "Close");
   close.type = "button";
 
+  // Restore focus to the card that opened the dialog to preserve keyboard navigation after reading.
   close.addEventListener("click", () => {
     dialog.close();
     trigger?.focus();
@@ -53,6 +56,7 @@ function openArticle(post, trigger) {
   dialog.showModal();
 }
 
+// Render a compact published-news card; the full body stays in the dialog until the reader opens the post.
 function renderPost(post) {
   const card = element("article", "news-post");
   const openButton = element("button", "news-post-open");
@@ -79,6 +83,7 @@ function renderPost(post) {
   }
 
   openButton.append(content);
+  // Open the full article from its card and pass the trigger back for focus restoration.
   openButton.addEventListener("click", () => openArticle(post, openButton));
   card.append(openButton);
   return card;

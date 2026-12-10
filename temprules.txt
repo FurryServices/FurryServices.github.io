@@ -1,10 +1,12 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Keep signed-in checks small and reusable so every permission rule applies the same authentication baseline.
     function signedIn() {
       return request.auth != null;
     }
 
+    // Read the caller's own profile-backed admin flag only after confirming a signed-in request.
     function profileIsAdmin() {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return signedIn()
@@ -12,6 +14,7 @@ service cloud.firestore {
         && get(userPath).data.get('permissions', {}).get('is admin', false) == true;
     }
 
+    // Accept supported claim formats plus the profile fallback to bridge claim refreshes and older account records.
     function isAdmin() {
       return signedIn() && (
         request.auth.token.get('admin', false) == true ||
@@ -23,6 +26,7 @@ service cloud.firestore {
       );
     }
 
+    // Admin Chat is available to global admins or staff with the dedicated Team permission.
     function canUseAdminChat() {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return isAdmin() || (
@@ -32,6 +36,7 @@ service cloud.firestore {
       );
     }
 
+    // Centralize News permission lookup so collection rules cannot drift between capabilities.
     function hasNewsPermission(permission) {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return isAdmin() || (
@@ -41,6 +46,7 @@ service cloud.firestore {
       );
     }
 
+    // Validate public and draft News fields together so edits cannot smuggle unexpected properties or invalid values.
     function validNewsPost(data) {
       return data.keys().hasOnly([
           'title', 'summary', 'body', 'editorNote', 'imageUrl', 'order', 'published',
@@ -75,6 +81,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Users may read their own profile; only admins can change permissions or remove another profile.
     match /users/{userId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
 
@@ -97,11 +104,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Legacy posts remain publicly readable, but mutations stay restricted to admins.
     match /posts/{postId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
     }
 
+    // Chat reads and creates require Admin Chat access; messages are immutable after creation.
     match /admin_chat/{messageId} {
       allow read: if canUseAdminChat();
       allow create: if canUseAdminChat()
@@ -117,6 +126,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Published posts are public; drafts and all mutations remain governed by explicit News capabilities.
     match /news/{postId} {
       allow read: if resource.data.published == true
         || hasNewsPermission('canCreate')
@@ -147,6 +157,7 @@ service cloud.firestore {
       allow delete: if hasNewsPermission('canDelete');
     }
 
+    // Templates are shared editor assets, with create/edit/delete tied to their corresponding News permissions.
     match /news_templates/{templateId} {
       allow read: if hasNewsPermission('canCreate') || hasNewsPermission('canEdit') || hasNewsPermission('canDelete') || hasNewsPermission('canPublis') || isAdmin();
       allow create: if (hasNewsPermission('canCreate') || hasNewsPermission('canEdit') || isAdmin())
@@ -164,6 +175,7 @@ service cloud.firestore {
       allow delete: if hasNewsPermission('canDelete') || isAdmin();
     }
 
+    // Keep editorial notes private to authorized staff and limit updates to resolution state.
     match /news/{postId}/comments/{commentId} {
       allow read: if hasNewsPermission('canEdit') || hasNewsPermission('canCreate') || hasNewsPermission('canPublis') || isAdmin();
       allow create: if (hasNewsPermission('canEdit') || isAdmin())
@@ -178,6 +190,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       match /replies/{replyId} {
+        // Store replies as immutable documents so concurrent collaborators cannot overwrite each other's thread entries.
         allow read: if hasNewsPermission('canEdit') || hasNewsPermission('canCreate') || hasNewsPermission('canPublis') || isAdmin();
         allow create: if (hasNewsPermission('canEdit') || isAdmin())
           && request.resource.data.keys().hasOnly(['text', 'authorId', 'authorName', 'createdAt'])
@@ -191,6 +204,7 @@ service cloud.firestore {
       }
     }
 
+    // Unknown collections fail closed for regular users and remain available only to admins.
     match /{document=**} {
       allow read, write: if isAdmin();
     }

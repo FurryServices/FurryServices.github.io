@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../../website_html_code/styles.css">
 </head>
 <body class="directory-page">
+  <!-- staff-tabs.js reads the view marker and mounts the current roster into this loading target. -->
   <main class="directory-main">
     <header class="directory-hero">
       <p class="directory-kicker">The people behind the pack</p>
@@ -19,6 +20,7 @@
       <p class="staff-loading" role="status">Loading staff directory...</p>
     </div>
   </main>
+  <!-- Shared navigation is independent from the roster renderer so both staff pages reuse the same data logic. -->
   <script src="../../website_html_code/nav.js" defer></script>
   <script src="../../website_html_code/staff-tabs.js" defer></script>
  </body>

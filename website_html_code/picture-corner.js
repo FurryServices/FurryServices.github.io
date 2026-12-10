@@ -13,6 +13,7 @@
   let currentIndex = 0;
   let paused = prefersReducedMotion;
   let rotationTimer;
+  // Refresh the image, accessible description, and position together so all controls reflect the same index.
   function updateImage() {
     const fileName = images[currentIndex];
     image.classList.remove("picture-arrive");
@@ -23,12 +24,13 @@
     position.textContent = `${currentIndex + 1} / ${images.length}`;
   }
 
+  // Stop the current timer before playback state changes so the gallery never runs duplicate intervals.
   function stopRotation() {
-    // Clear and replace the interval whenever playback state or the gallery changes to avoid duplicate timers.
     window.clearInterval(rotationTimer);
     rotationTimer = undefined;
   }
 
+  // Start autoplay only when enabled and when more than one image makes rotation meaningful.
   function startRotation() {
     stopRotation();
     if (!paused && images.length > 1) {
@@ -39,6 +41,7 @@
     }
   }
 
+  // Keep the playback label, accessibility state, and timer synchronized after a user toggles the slideshow.
   function setPaused(nextPaused) {
     paused = nextPaused;
     toggle.textContent = paused ? "Play" : "Pause";
@@ -47,23 +50,29 @@
     startRotation();
   }
 
+  // Wrap manual navigation in either direction and restart the timer from the newly selected image.
   function moveBy(offset) {
-    // Modulo navigation wraps both directions across the manifest instead of clamping at the endpoints.
     currentIndex = (currentIndex + offset + images.length) % images.length;
     updateImage();
     startRotation();
   }
 
+  // Manual navigation resets autoplay so the image does not change immediately after a click.
   previous.addEventListener("click", () => moveBy(-1));
+  // Keep the Next control on the same wraparound and timer-reset path as Previous.
   next.addEventListener("click", () => moveBy(1));
+  // Reflect Play/Pause in the shared timer state and its accessible button label.
   toggle.addEventListener("click", () => setPaused(!paused));
 
+  // Let keyboard users navigate the gallery with arrows while keeping the same wraparound behavior as the buttons.
   document.querySelector(".picture-stage").addEventListener("keydown", (event) => {
     if (event.key === "ArrowLeft") moveBy(-1);
     if (event.key === "ArrowRight") moveBy(1);
   });
 
+  // Load a fresh manifest, disable controls for an empty gallery, and initialize rotation only after images are ready.
   async function loadGallery() {
+    // Fetch the manifest without caching so edits to the image list appear on the next gallery load.
     const response = await fetch(manifestUrl, { cache: "no-cache" });
     if (!response.ok) throw new Error(`Could not load gallery (${response.status}).`);
 

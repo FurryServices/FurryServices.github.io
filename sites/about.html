@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../website_html_code/styles.css">
 </head>
 <body class="about-page">
+  <!-- The About page owns its editorial content while nav.js supplies the shared site header. -->
   <main class="about-site">
     <section class="about-hero" aria-labelledby="about-title">
       <h1 id="about-title">About Our Pack</h1>
@@ -49,6 +50,7 @@
       </section>
     </div>
   </main>
+  <!-- Defer navigation until parsing is complete because it prepends shared header markup to the body. -->
   <script src="../website_html_code/nav.js" defer></script>
 </body>
 </html>

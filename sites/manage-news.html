@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../website_html_code/styles.css">
 </head>
 <body class="directory-page">
+  <!-- news-editor.js replaces this initial status with permission-aware template and post controls. -->
   <main class="directory-main">
     <header class="directory-hero">
       <p class="directory-kicker">Create and publish updates</p>
@@ -19,6 +20,7 @@
       <p class="staff-empty">Checking News permissions...</p>
     </section>
   </main>
+  <!-- nav.js supplies shared Auth state; the module owns News editing and Firestore subscriptions. -->
   <script src="../website_html_code/nav.js" defer></script>
   <script type="module" src="../website_html_code/news-editor.js"></script>
 </body>

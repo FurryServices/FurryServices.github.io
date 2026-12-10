@@ -119,6 +119,7 @@ accountClose.type = "submit";
 accountClose.textContent = "Close";
 accountForm.append(accountTitle, accountMessage, accountClose);
 accountDialog.append(accountForm);
+// Open the shared account dialog from the header control without navigating away from the current page.
 accountButton.addEventListener("click", () => accountDialog.showModal());
 brand.className = "brand";
 brand.href = new URL(homeItem.path, siteRoot).href;
@@ -134,6 +135,7 @@ nav.setAttribute("aria-label", "Main navigation");
 navStage.className = "nav-stage";
 rootPanel.className = "nav-panel nav-root";
 
+// Build one accessible navigation link and mark the active local route when it matches the current page.
 function createLink(label, url, current = false) {
   const link = document.createElement("a");
   link.className = "nav-link";
@@ -143,16 +145,19 @@ function createLink(label, url, current = false) {
   return link;
 }
 
+// Treat a trailing slash as equivalent so routes compare consistently across hosting defaults.
 function normalizedPath(pathname) {
   return pathname.replace(/\/+$/, "") || "/";
 }
 
+// Only mark same-origin links as current; external destinations must not match the local route.
 function isCurrentPage(url) {
   const target = new URL(url, siteRoot);
   return target.origin === window.location.origin
     && normalizedPath(target.pathname) === normalizedPath(window.location.pathname);
 }
 
+// Search nested groups recursively so the correct parent menu opens on a deep-linked page.
 function containsCurrentPage(items) {
   return items.some((item) => {
     if (item.type === "group") return containsCurrentPage(item.items);
@@ -160,6 +165,7 @@ function containsCurrentPage(items) {
   });
 }
 
+// Move navigation state into a submenu while preserving a stack entry for Escape and Back navigation.
 function setGroupOpen(groupButton, submenu, parentPanel, siblingEntries, selectedIndex, moveFocus = true) {
   groupButton.setAttribute("aria-expanded", "true");
   parentPanel.setAttribute("aria-hidden", "true");
@@ -178,6 +184,7 @@ function setGroupOpen(groupButton, submenu, parentPanel, siblingEntries, selecte
   if (moveFocus) submenu.querySelector(".nav-back").focus();
 }
 
+// Restore the previous navigation panel and return keyboard focus to the group that opened it.
 function goBack() {
   const current = navigationStack.pop();
   if (!current) return;
@@ -194,6 +201,7 @@ function goBack() {
   current.groupButton.focus();
 }
 
+// Render the declarative menu recursively, recording entries for both nested navigation and permission updates.
 function renderItems(items, panel, isRoot = false) {
   const entries = panelEntries.get(panel) || [];
   panelEntries.set(panel, entries);
@@ -256,12 +264,14 @@ function renderItems(items, panel, isRoot = false) {
     backButton.className = "nav-link nav-back";
     backButton.type = "button";
     backButton.textContent = "Back";
+    // Use one stack-aware handler for every nested Back entry, including deeply nested groups.
     backButton.addEventListener("click", goBack);
     backEntry.append(backButton);
     submenu.append(backEntry);
     panelEntries.set(submenu, [backEntry]);
 
     const selectedIndex = entries.length;
+    // Capture this group's rendered sibling list and position so its animation and back navigation restore correctly.
     groupButton.addEventListener("click", () => setGroupOpen(groupButton, submenu, panel, entries, selectedIndex));
     entry.append(groupButton);
     panel.append(entry);
@@ -273,6 +283,7 @@ function renderItems(items, panel, isRoot = false) {
   }
 }
 
+// Hide unavailable routes using claims/profile data for convenience; protected pages and Firestore rules still authorize actions.
 function applyNavigationPermissions(claims = {}, firestorePermissions = {}) {
   // Hidden navigation entries are presentation gating only; every protected page also relies on Firebase Auth/rules.
   const permissions = Array.isArray(claims.permissions) ? claims.permissions : [];
@@ -297,6 +308,7 @@ function applyNavigationPermissions(claims = {}, firestorePermissions = {}) {
   }
 }
 
+// Open only the ancestor chain containing the current local page, without stealing focus during initial navigation.
 function openCurrentGroup(items, panel) {
   const group = items.find((item) => item.type === "group" && containsCurrentPage(item.items));
   if (!group) return;
@@ -319,6 +331,7 @@ panelEntries.set(rootPanel, rootEntries);
 navStage.append(rootPanel);
 renderItems(navigationItems, rootPanel, true);
 
+// Escape backs out one level at a time, matching the same stack behavior as the visible Back control.
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && navigationStack.length > 0) {
     goBack();
@@ -332,6 +345,7 @@ navigationHost.append(header, accountDialog);
 document.body.prepend(navigationHost);
 openCurrentGroup(navigationItems, rootPanel);
 applyNavigationPermissions();
+// Re-evaluate only presentation visibility when account claims or profile permissions change.
 document.addEventListener("furry-auth-state", (event) => {
   applyNavigationPermissions(event.detail?.claims || {}, event.detail?.firestorePermissions || {});
   openCurrentGroup(navigationItems, rootPanel);

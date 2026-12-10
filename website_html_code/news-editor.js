@@ -22,6 +22,7 @@ const container = document.querySelector("[data-news-editor]");
 const newsCollection = collection(db, "news");
 const templatesCollection = collection(db, "news_templates");
 
+// Create editor DOM nodes with text content so template names and article fields are never parsed as HTML.
 function element(tagName, className, text) {
   const node = document.createElement(tagName);
   if (className) node.className = className;
@@ -29,12 +30,14 @@ function element(tagName, className, text) {
   return node;
 }
 
+// Set button type explicitly because editor controls often sit inside the draft form.
 function makeButton(label, className, type = "button") {
   const node = element("button", className, label);
   node.type = type;
   return node;
 }
 
+// Reuse the editor's live status region for save progress and actionable Firestore errors.
 function showStatus(message, isError = false) {
   const status = container.querySelector(".news-editor-status");
   if (!status) return;
@@ -42,16 +45,20 @@ function showStatus(message, isError = false) {
   status.classList.toggle("is-error", isError);
 }
 
+// Map common Firestore failures to a useful message while preserving unexpected backend details.
 function explainError(error) {
   if (error?.code?.includes("permission-denied")) return "Your News permission does not allow that action, or Firestore rules need updating.";
   if (error?.code?.includes("not-found")) return "The news post no longer exists.";
   return error?.message || "The news action could not be completed.";
 }
 
+// Build formatting controls that insert supported Markdown at the textarea's current selection.
 function createMarkdownToolbar(textarea) {
   const toolbar = element("div", "news-format-toolbar");
 
+  // Insert formatting around the selection, or around a useful example when no text has been selected.
   function insert(before, after = "", placeholder = "text") {
+    // Replace the selected range or a useful placeholder, then emit input so autosave and preview stay in sync.
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     const selected = textarea.value.slice(start, end) || placeholder;
@@ -74,6 +81,7 @@ function createMarkdownToolbar(textarea) {
     new Option("Heading 6", "h6"),
   );
   styleSelect.value = "normal";
+  // Convert the selected paragraph role to Markdown heading syntax understood by the shared renderer.
   styleSelect.addEventListener("change", () => {
     const hashes = { title: "#", subtitle: "##", h1: "#", h2: "##", h3: "###", h4: "####", h5: "#####", h6: "######" };
     if (styleSelect.value === "normal") insert("", "", "Text");
@@ -88,6 +96,7 @@ function createMarkdownToolbar(textarea) {
     new Option("Large", "large"),
     new Option("Extra large", "xl"),
   );
+  // Wrap the selected text in the editor's custom size tags so preview and public rendering stay consistent.
   sizeSelect.addEventListener("change", () => {
     insert(`[size=${sizeSelect.value}]`, "[/size]", "Sized text");
   });
@@ -99,6 +108,7 @@ function createMarkdownToolbar(textarea) {
     new Option("Georgia", "Georgia"),
     new Option("Courier", "Courier New"),
   );
+  // Store font choice as a constrained Markdown tag instead of arbitrary inline CSS.
   fontSelect.addEventListener("change", () => {
     insert(`[font=${fontSelect.value}]`, "[/font]", "Text");
   });
@@ -115,15 +125,18 @@ function createMarkdownToolbar(textarea) {
   ];
 
   toolbar.append(styleSelect, sizeSelect, fontSelect);
+  // Keep the compact toolbar labels mapped to the same insertion helper and formatting syntax.
   controls.forEach(([label, action]) => {
     const button = makeButton(label, `news-format-button${label.length === 1 ? ` news-format-${label.toLowerCase()}` : ""}`);
     button.title = label;
+    // Apply the control's formatting callback to the current text selection.
     button.addEventListener("click", action);
     toolbar.append(button);
   });
   return toolbar;
 }
 
+// Restore the saved field selection and highlight the matching rendered Article text when a comment is hovered.
 function highlightCommentedText(preview, previewBody, comment, titleInput, summaryInput, bodyInput) {
   const field = comment.field || "body";
   const input = field === "title" ? titleInput : field === "summary" ? summaryInput : bodyInput;
@@ -170,6 +183,7 @@ function highlightCommentedText(preview, previewBody, comment, titleInput, summa
   }
 }
 
+// Remove transient selection styling and redraw Article preview after the pointer leaves a comment bubble.
 function clearCommentHighlight(preview, previewBody, comment, titleInput, summaryInput, bodyInput) {
   titleInput.classList.remove("news-comment-active-field");
   summaryInput.classList.remove("news-comment-active-field");
@@ -179,11 +193,13 @@ function clearCommentHighlight(preview, previewBody, comment, titleInput, summar
   if ((comment.field || "body") === "body") renderMarkdown(bodyInput.value, previewBody);
 }
 
+// Keep a bounded per-field undo stack while allowing normal input events to continue driving autosave.
 function attachInputHistory(input) {
   const undoStack = [input.value];
   const redoStack = [];
   let applyingHistory = false;
 
+  // Record only distinct text states and clear redo history after a new edit branches from the current value.
   input.addEventListener("input", () => {
     if (applyingHistory) return;
     const value = input.value;
@@ -193,6 +209,7 @@ function attachInputHistory(input) {
     redoStack.length = 0;
   });
 
+  // Intercept only undo/redo shortcuts; all other editing keys remain native textarea behavior.
   input.addEventListener("keydown", event => {
     const modifier = event.ctrlKey || event.metaKey;
     if (!modifier) return;
@@ -227,6 +244,7 @@ function attachInputHistory(input) {
   });
 }
 
+// Copy with a clipboard fallback for local previews and briefly confirm success on the triggering control.
 async function copyTemplatePlaceholder(text, button) {
   try {
     await navigator.clipboard.writeText(text);
@@ -247,6 +265,7 @@ async function copyTemplatePlaceholder(text, button) {
   }
 }
 
+// Discover legacy fill syntax and $$variable$$ references, skipping IDs already owned by code output blocks.
 function parseTemplateFillBlocks(content, excludedIds = new Set()) {
   const blocks = [];
   const seen = new Set();
@@ -272,6 +291,7 @@ function parseTemplateFillBlocks(content, excludedIds = new Set()) {
   return blocks;
 }
 
+// Read both fenced multiline blocks and legacy compact blocks into an ordered output-ID-to-formula map.
 function parseTemplateCodeBlocks(logic) {
   const blocks = new Map();
   String(logic || "").replace(/```([^\n]*)\n([\s\S]*?)```/g, (match, header, code) => {
@@ -289,6 +309,7 @@ function parseTemplateCodeBlocks(logic) {
   return blocks;
 }
 
+// Convert a literal token when possible, otherwise resolve it from the current template variable environment.
 function templateFormulaValue(token, env) {
   const name = String(token || "").trim();
   if (/^"(?:[^"\\]|\\.)*"$/.test(name)) {
@@ -356,12 +377,16 @@ function executeTemplateFormula(code, fills) {
     env[id.replace(/[^a-zA-Z0-9_]/g, "_")] = value;
   }
 
+  // Convert numeric form values while treating blank or invalid optional inputs consistently as zero.
   function toNumber(value) {
+    // Treat blank or malformed numeric inputs as zero so arithmetic helpers remain predictable for optional values.
     const number = Number(String(value ?? "").replace(/,/g, ""));
     return Number.isFinite(number) ? number : 0;
   }
 
+  // Expose only the deliberately supported helpers so template formulas cannot execute arbitrary JavaScript.
   function getFunctions() {
+    // Expose only this deliberate helper set; template formulas cannot call arbitrary JavaScript functions.
     return {
       number: toNumber,
       round: (value, digits = 0) => {
@@ -383,6 +408,7 @@ function executeTemplateFormula(code, fills) {
 
   // Return numeric and boolean values as their native types so later assignments can perform arithmetic and conditions.
   function evaluateExpression(expression) {
+    // Tokenize and evaluate the supported expression grammar while retaining numeric/boolean types between assignments.
     const source = String(expression || "").trim();
     if (!source) return "";
 
@@ -429,7 +455,9 @@ function executeTemplateFormula(code, fills) {
     const peek = () => tokens[cursor];
     const take = () => tokens[cursor++];
 
+    // Resolve literal values, grouped expressions, whitelisted calls, and variables from the current template.
     function parsePrimary() {
+      // Resolve literals, grouped expressions, function calls, and named fill variables from left to right.
       const token = take();
       if (!token) return "";
       if (token.type === "value") return token.value;
@@ -466,7 +494,9 @@ function executeTemplateFormula(code, fills) {
       return "";
     }
 
+    // Apply unary operators before multiplication so negative numbers and boolean negation bind predictably.
     function parseUnary() {
+      // Apply unary operators before multiplication so negative numbers and boolean negation bind as expected.
       if (peek()?.value === "-") {
         take();
         const value = parseUnary();
@@ -479,7 +509,9 @@ function executeTemplateFormula(code, fills) {
       return parsePrimary();
     }
 
+    // Evaluate multiplicative operators before addition to preserve normal arithmetic precedence.
     function parseMultiplication() {
+      // Evaluate multiplication, division, and remainder before addition to preserve standard arithmetic precedence.
       let value = parseUnary();
       while (peek()?.value === "*" || peek()?.value === "/" || peek()?.value === "%") {
         const operator = take().value;
@@ -491,7 +523,9 @@ function executeTemplateFormula(code, fills) {
       return value;
     }
 
+    // Add numeric operands but concatenate only when both sides are strings.
     function parseAddition() {
+      // Treat plus as numeric addition whenever either side is numeric, and as text concatenation only for two strings.
       let value = parseMultiplication();
       while (peek()?.value === "+" || peek()?.value === "-") {
         const operator = take().value;
@@ -505,7 +539,9 @@ function executeTemplateFormula(code, fills) {
       return value;
     }
 
+    // Apply comparisons and boolean operators after arithmetic so conditions see complete values.
     function parseComparison() {
+      // Apply comparisons and boolean operators after arithmetic so formula conditions see completed values.
       let value = parseAddition();
       while (peek() && ["=", "==", "!=", "<", ">", "<=", ">=", "&", "|"].includes(peek().value)) {
         const operator = take().value;
@@ -605,6 +641,7 @@ function executeTemplateFormula(code, fills) {
   return output;
 }
 
+// Resolve typed fill variables first, then replace code output markers using the final template environment.
 function resolveTemplateText(content, fills, codeBlocks) {
   let resolved = String(content || "");
   resolved = resolved.replace(/\$\$\s*([A-Za-z_]\w*)\s*\$\$/g, (match, id) => {
@@ -625,6 +662,8 @@ function resolveTemplateText(content, fills, codeBlocks) {
   return resolved;
 }
 
+// Mount template CRUD controls and serialize fields/logic in the same order used by the application form.
+// Let permitted editors maintain reusable templates whose fields and logic are applied only to drafts.
 function createTemplateManager(user, permissions, status) {
   const details = element("details", "news-template-manager");
   const summary = element("summary", "account-action");
@@ -663,6 +702,7 @@ function createTemplateManager(user, permissions, status) {
   ];
 
   // Present matching helpers, then replace the current identifier without disturbing nearby formula text.
+  // Build one editable logic block with formula completion and copy controls for its code and output marker.
   function addLogicBlockRow(block = {}) {
     const row = element("div", "news-template-code-block-row");
     const idInput = element("input", "account-input");
@@ -726,7 +766,9 @@ function createTemplateManager(user, permissions, status) {
         option.setAttribute("role", "option");
         option.setAttribute("aria-selected", String(index === activeSuggestionIndex));
         option.append(element("strong", "", item.name), element("span", "", item.detail));
+        // Keep the textarea focused while clicking so the stored selection range remains valid for insertion.
         option.addEventListener("mousedown", event => event.preventDefault());
+        // Insert the clicked completion through the same range-aware path used by keyboard acceptance.
         option.addEventListener("click", () => acceptFormulaSuggestion(item));
         suggestionList.append(option);
       });
@@ -752,32 +794,41 @@ function createTemplateManager(user, permissions, status) {
         logicInput.setAttribute("aria-expanded", "false");
       }
     });
+    // Refresh suggestions after edits, caret placement, and first focus so an empty editor can show the full toolbox.
     logicInput.addEventListener("input", updateFormulaSuggestions);
+    // Recompute matches after a caret click because suggestions depend on the identifier before the cursor.
     logicInput.addEventListener("click", updateFormulaSuggestions);
+    // Show the available toolbox when an empty formula row receives focus.
     logicInput.addEventListener("focus", updateFormulaSuggestions);
+    // Delay dismissal briefly so pointer selection can reach a suggestion before the menu disappears.
     logicInput.addEventListener("blur", () => {
       window.setTimeout(() => { suggestionList.hidden = true; }, 120);
     });
 
     const copyCode = makeButton("Copy code", "news-template-action news-template-copy");
+    // Copy the fenced source form so it can be pasted directly into another template's logic collection.
     copyCode.addEventListener("click", () => {
       const id = idInput.value.trim();
       if (!id) { idInput.focus(); return; }
       copyTemplatePlaceholder(`\`\`\`${id}\n${logicInput.value}\n\`\`\``, copyCode);
     });
     const copyPlaceholder = makeButton("Copy placeholder", "news-template-action news-template-copy");
+    // Copy the handler's output marker separately so it can be inserted into article text.
     copyPlaceholder.addEventListener("click", () => {
       const id = idInput.value.trim();
       if (!id) { idInput.focus(); return; }
       copyTemplatePlaceholder(`$$${id}$$`, copyPlaceholder);
     });
     const remove = makeButton("Remove", "news-template-action news-template-delete");
+    // Remove only this logic row; serialization omits it on the next template save.
     remove.addEventListener("click", () => row.remove());
 
     row.append(idInput, formulaEditor, copyCode, copyPlaceholder, remove);
     logicBlocksList.append(row);
   }
 
+  // Serialize non-empty, uniquely named blocks into the fenced format consumed by the formula parser.
+  // Serialize non-empty, uniquely named logic rows in their displayed order for storage and later evaluation.
   function collectLogic() {
     const blocks = [];
     const seen = new Set();
@@ -793,6 +844,8 @@ function createTemplateManager(user, permissions, status) {
     return blocks.join("\n\n");
   }
 
+  // Rebuild editable logic rows from stored blocks, keeping a blank row available for a new template.
+  // Rebuild editable logic rows from stored fenced blocks, leaving one blank row when a template has no formulas.
   function loadLogic(logic) {
     logicBlocksList.replaceChildren();
     const parsed = parseTemplateCodeBlocks(logic);
@@ -804,6 +857,7 @@ function createTemplateManager(user, permissions, status) {
   }
 
   const addLogicBlock = makeButton("+ Add logic block", "account-action");
+  // Append a fresh named output block without disturbing the current formula rows.
   addLogicBlock.addEventListener("click", () => addLogicBlockRow());
   logicBlocksEditor.append(logicBlocksList, addLogicBlock);
 
@@ -811,6 +865,7 @@ function createTemplateManager(user, permissions, status) {
   const fillFieldsList = element("div", "news-template-fill-editor-list");
   const addFillField = makeButton("+ Add placeholder", "account-action");
 
+  // Render one typed user input row; its DOM position is also its order when the template is saved.
   function addFillFieldRow(field = {}) {
     const row = element("div", "news-template-fill-editor-row");
     row.draggable = true;
@@ -818,6 +873,7 @@ function createTemplateManager(user, permissions, status) {
     const handle = makeButton("⋮⋮", "news-template-drag-handle");
     handle.title = "Drag to reorder";
     handle.setAttribute("aria-label", "Drag placeholder to reorder");
+    // Mark the row for a grab cursor only while the user is interacting with its dedicated drag handle.
     handle.addEventListener("pointerdown", () => row.classList.add("is-reordering"));
     const idInput = element("input", "account-input");
     idInput.placeholder = "Variable name (short)";
@@ -840,7 +896,9 @@ function createTemplateManager(user, permissions, status) {
     const defaultInput = element("input", "account-input");
     defaultInput.placeholder = "Default value";
     defaultInput.value = field.defaultValue || "";
+    // Match the default-value control to the selected field type and restore boolean state from saved text.
     function updateDefaultInputType() {
+      // Match the default-value control to the selected type and restore boolean state from the saved representation.
       if (typeSelect.value === "int") {
         defaultInput.type = "number";
         defaultInput.step = "1";
@@ -854,6 +912,7 @@ function createTemplateManager(user, permissions, status) {
         defaultInput.type = "text";
       }
     }
+    // Keep the default control's input type and step aligned with the selected variable type.
     typeSelect.addEventListener("change", updateDefaultInputType);
     updateDefaultInputType();
     const requiredLabel = element("label", "news-template-required");
@@ -862,6 +921,7 @@ function createTemplateManager(user, permissions, status) {
     requiredInput.checked = field.required !== false;
     requiredLabel.append(requiredInput, document.createTextNode("Required"));
     const copy = makeButton("Copy", "news-template-action news-template-copy");
+    // Copy the variable reference used in template text; the visible label and default remain editor metadata.
     copy.addEventListener("click", () => {
       const id = idInput.value.trim().replace(/[^A-Za-z0-9_]/g, "_").replace(/^([0-9])/, "_$1");
       if (!id) {
@@ -878,6 +938,7 @@ function createTemplateManager(user, permissions, status) {
     const moveUp = makeButton("↑", "news-template-action news-template-reorder");
     moveUp.title = "Move placeholder up";
     moveUp.setAttribute("aria-label", "Move placeholder up");
+    // Move one DOM row so keyboard users update the same order that collectFillFields saves.
     moveUp.addEventListener("click", () => {
       const previous = row.previousElementSibling;
       if (previous) fillFieldsList.insertBefore(row, previous);
@@ -886,12 +947,14 @@ function createTemplateManager(user, permissions, status) {
     const moveDown = makeButton("↓", "news-template-action news-template-reorder");
     moveDown.title = "Move placeholder down";
     moveDown.setAttribute("aria-label", "Move placeholder down");
+    // Insert the following sibling before this row to move the selected field down exactly one position.
     moveDown.addEventListener("click", () => {
       const next = row.nextElementSibling;
       if (next) fillFieldsList.insertBefore(next, row);
     });
 
     const remove = makeButton("Remove", "news-template-action news-template-delete");
+    // Drop this row from the DOM so collectFillFields excludes it from the next template save.
     remove.addEventListener("click", () => row.remove());
     row.append(handle, idInput, labelInput, typeSelect, defaultInput, requiredLabel, moveUp, moveDown, copy, remove);
     fillFieldsList.append(row);
@@ -900,6 +963,7 @@ function createTemplateManager(user, permissions, status) {
   // Track one dragged row so drop position is calculated against the target, not the document.
   let draggedFillRow = null;
 
+  // Capture the source row once at the container boundary so nested controls remain part of the same drag item.
   fillFieldsList.addEventListener("dragstart", event => {
     const row = event.target.closest(".news-template-fill-editor-row");
     if (!row) return;
@@ -908,6 +972,7 @@ function createTemplateManager(user, permissions, status) {
     event.dataTransfer.effectAllowed = "move";
   });
 
+  // Allow drops only within this field list; the drop handler determines the final insertion point.
   fillFieldsList.addEventListener("dragover", event => {
     event.preventDefault();
   });
@@ -922,15 +987,18 @@ function createTemplateManager(user, permissions, status) {
     fillFieldsList.insertBefore(draggedFillRow, insertAfter ? target.nextElementSibling : target);
   });
 
+  // Clear transient drag styling and source state even when the user cancels or drops outside the target list.
   fillFieldsList.addEventListener("dragend", () => {
     draggedFillRow?.classList.remove("is-dragging");
     fillFieldsList.querySelectorAll(".is-reordering").forEach(row => row.classList.remove("is-reordering"));
     draggedFillRow = null;
   });
 
+  // Append a new placeholder row at the end so its position is immediately reflected in the saved order.
   addFillField.addEventListener("click", () => addFillFieldRow());
 
   // DOM order is the saved template order; the array must reflect that order for application forms.
+  // Read field rows in displayed order, normalize variable IDs, and omit blank or duplicate identifiers.
   function collectFillFields() {
     const seen = new Set();
     return [...fillFieldsList.querySelectorAll(".news-template-fill-editor-row")].map(row => {
@@ -947,6 +1015,7 @@ function createTemplateManager(user, permissions, status) {
     }).filter(Boolean);
   }
 
+  // Discover newly typed $$variables while retaining labels, types, defaults, and order already set by the editor.
   function syncFillFieldsFromPlaceholders() {
     const content = `${titleInput.value}\n${summaryInput.value}\n${bodyInput.value}`;
     const codeIds = new Set(parseTemplateCodeBlocks(collectLogic()).keys());
@@ -959,8 +1028,11 @@ function createTemplateManager(user, permissions, status) {
     existing.forEach(field => addFillFieldRow(field));
   }
 
+  // Discover references in all text fields while preserving IDs and settings already entered by the editor.
   titleInput.addEventListener("input", syncFillFieldsFromPlaceholders);
+  // Keep summary references in the same variable list as title and article references.
   summaryInput.addEventListener("input", syncFillFieldsFromPlaceholders);
+  // Keep article references synchronized because formulas commonly consume values inserted into the body.
   bodyInput.addEventListener("input", syncFillFieldsFromPlaceholders);
 
   loadLogic("");
@@ -971,6 +1043,8 @@ function createTemplateManager(user, permissions, status) {
     addFillField,
   );
 
+  // Remove this field row so it is omitted from the template's next saved fillFields array.
+  // Removing the row also removes it from the ordered field array on the next save.
   const fields = element("div", "news-template-fields");
   fields.append(
     element("label", "account-field", "Name"), nameInput,
@@ -986,6 +1060,7 @@ function createTemplateManager(user, permissions, status) {
   const cancel = makeButton("Cancel edit", "account-action");
   cancel.hidden = true;
 
+  // Validate the name before writing, then save one normalized template record for either create or edit.
   save.addEventListener("click", async () => {
     if (!nameInput.value.trim()) {
       status.textContent = "Template name is required.";
@@ -1032,6 +1107,7 @@ function createTemplateManager(user, permissions, status) {
     }
   });
 
+  // Discard the current template edits by resetting every editor control to its create-new state.
   cancel.addEventListener("click", () => {
     editingId = null;
     nameInput.value = "";
@@ -1056,6 +1132,7 @@ function createTemplateManager(user, permissions, status) {
         row.append(element("strong", "", template.name));
         if (permissions.canEdit) {
           const edit = makeButton("Edit", "news-template-action");
+          // Load the selected template and preserve saved placeholder ordering while rebuilding its editable rows.
           edit.addEventListener("click", () => {
             editingId = template.id;
             nameInput.value = template.name || "";
@@ -1074,6 +1151,7 @@ function createTemplateManager(user, permissions, status) {
         }
         if (permissions.canDelete) {
           const remove = makeButton("Delete", "news-template-action news-template-delete");
+          // Confirm destructive template removal because existing drafts may still rely on its IDs and output markers.
           remove.addEventListener("click", async () => {
             if (!window.confirm(`Delete template “${template.name}”?`)) return;
             await deleteDoc(doc(db, "news_templates", template.id));
@@ -1113,6 +1191,7 @@ function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
     });
   });
 
+  // Replace the previous template's inputs and listener before loading the newly selected template document.
   select.addEventListener("change", () => {
     // Stop listening to the previously selected document before switching, preventing stale callbacks and leaked listeners.
     unsubscribeSelectedTemplate?.();
@@ -1163,8 +1242,10 @@ function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
           const row = element("div", "news-template-code-handler-row");
         row.append(element("code", "", `$$${id}$$`));
         const copyPlaceholder = makeButton("Copy placeholder", "news-template-action news-template-copy");
+          // Copy the output marker so the author can place this formula result in title, summary, or article text.
         copyPlaceholder.addEventListener("click", () => copyTemplatePlaceholder(`$$${id}$$`, copyPlaceholder));
         const copyCode = makeButton("Copy code", "news-template-action news-template-copy");
+          // Copy the complete fenced block so the handler can be reused in another template.
         copyCode.addEventListener("click", () => copyTemplatePlaceholder(`\`\`\`${id}\n${code}\n\`\`\``, copyCode));
         row.append(copyCode, copyPlaceholder);
         codeHelp.append(row);
@@ -1175,6 +1256,7 @@ function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
   });
 
   const apply = makeButton("Apply template", "account-action");
+  // Validate required inputs, compute all output blocks, and insert the resolved content without publishing it.
   apply.addEventListener("click", () => {
     if (!selectedTemplate) return;
     const fills = {};
@@ -1224,6 +1306,7 @@ function createTemplateApplicator(post, titleInput, summaryInput, bodyInput) {
   return details;
 }
 
+// Build one create/edit form while keeping draft saving separate from publishing and review comments.
 function createPostForm(post, permissions, onSave, onPublish, onComment, editorUser) {
   const form = element("form", "news-post-form");
   const titleLabel = element("label", "account-field", "Title");
@@ -1254,9 +1337,11 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
   previewSummary.type = "button";
   const previewBody = element("div", "news-article-body");
   preview.append(previewSummary, previewBody);
+  // Render only when the preview opens so large articles do not perform unnecessary DOM work while editing.
   preview.addEventListener("toggle", () => {
     if (preview.open) renderMarkdown(bodyInput.value, previewBody);
   });
+  // Keep an already-open preview current while the author edits the Markdown source.
   bodyInput.addEventListener("input", () => {
     if (preview.open) renderMarkdown(bodyInput.value, previewBody);
   });
@@ -1289,6 +1374,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
   if (!post || permissions.canEdit) actionRow.append(save);
   if (post && permissions.canPublish) {
     const update = makeButton("Update published", "account-action news-update-published", "button");
+    // Publishing copies the current draft fields into public fields only after the explicit update action.
     update.addEventListener("click", async () => {
       update.disabled = true;
       try {
@@ -1315,6 +1401,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
     const selectedText = element("p", "news-selected-text", "No text selected.");
     let activeCommentField = "body";
 
+    // Track which textarea owns the selection because saved offsets are meaningful only within that field.
     function refreshSelection(fieldName, input) {
       // Comments store field identity and offsets so hover handling can restore the exact text in the matching editor field.
       const start = input.selectionStart;
@@ -1323,12 +1410,16 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
       activeCommentField = fieldName;
       selectedText.textContent = text ? `${fieldName === "body" ? "Article" : fieldName === "title" ? "Title" : "Summary"}: “${text.slice(0, 120)}${text.length > 120 ? "..." : ""}”` : "No text selected.";
     }
+    // Track selections separately so a note remembers which document field its character offsets refer to.
     titleInput.addEventListener("select", () => refreshSelection("title", titleInput));
+    // Summary selections use their own offsets because its text is independent from the Article body.
     summaryInput.addEventListener("select", () => refreshSelection("summary", summaryInput));
+    // Article selections are preserved for both textarea selection and rendered-preview highlighting.
     bodyInput.addEventListener("select", () => refreshSelection("body", bodyInput));
 
     const commentSubmit = makeButton("Add comment", "account-action", "submit");
     commentForm.append(selectedText, commentInput, commentSubmit);
+    // Store both selection metadata and note text so reviewers can anchor feedback to a specific field range.
     commentForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (!commentInput.value.trim()) return;
@@ -1340,6 +1431,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
     });
 
     const commentsRef = collection(db, "news", post.id, "comments");
+    // Rebuild visible unresolved notes from Firestore; resolved notes are intentionally omitted from the active rail.
     const unsubscribeComments = onSnapshot(commentsRef, (snapshot) => {
       commentList.replaceChildren();
       snapshot.docs
@@ -1354,6 +1446,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
 
           const replies = element("div", "news-comment-replies");
           const repliesRef = collection(db, "news", post.id, "comments", comment.id, "replies");
+          // Keep this note's reply thread live independently so collaborators see responses without refreshing the page.
           const unsubscribeReplies = onSnapshot(repliesRef, replySnapshot => {
             replies.replaceChildren();
             replySnapshot.docs
@@ -1373,6 +1466,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
           const replyForm = element("div", "news-comment-reply-form");
           const replyInput = element("input", "account-input news-comment-reply-input");
           replyInput.placeholder = "Reply...";
+          // Enter submits a reply while preserving the explicit button for mouse and assistive-technology users.
           replyInput.addEventListener("keydown", event => {
             if (event.key === "Enter") {
               event.preventDefault();
@@ -1380,6 +1474,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
             }
           });
           const replySubmit = makeButton("Reply", "news-comment-reply-submit", "button");
+          // Write replies as immutable subdocuments so concurrent collaborators cannot overwrite one another's messages.
           replySubmit.addEventListener("click", async () => {
             const text = replyInput.value.trim();
             if (!text) return;
@@ -1402,14 +1497,17 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
           bubble.append(replyForm);
 
           if (comment.selectedText) {
+            // Render replaces preview nodes, so request a second frame before applying the selection highlight.
             bubble.addEventListener("mouseenter", () => {
               highlightCommentedText(preview, previewBody, comment, titleInput, summaryInput, bodyInput);
               window.requestAnimationFrame(() => highlightCommentedText(preview, previewBody, comment, titleInput, summaryInput, bodyInput));
             });
+            // Restore the unhighlighted preview when the pointer leaves the note rail.
             bubble.addEventListener("mouseleave", () => clearCommentHighlight(preview, previewBody, comment, titleInput, summaryInput, bodyInput));
           }
 
           const resolve = makeButton("Resolve", "news-comment-resolve");
+          // Mark the thread resolved in Firestore so it disappears from every collaborator's active comments view.
           resolve.addEventListener("click", () => updateDoc(doc(db, "news", post.id, "comments", comment.id), { resolved: true, resolvedAt: serverTimestamp() }));
           bubble.append(resolve);
           commentList.append(bubble);
@@ -1428,6 +1526,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
   form.append(titleLabel, summaryLabel, bodyLabel, editorNoteLabel, imageLabel, orderLabel, actionRow);
   form.commentSection = commentSection;
 
+  // Keep draft serialization shared across manual save, debounced autosave, and the explicit publish action.
   function getDraftFields() {
     return {
       draftTitle: titleInput.value.trim(),
@@ -1442,6 +1541,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
   // Autosave existing drafts only; create and publish actions remain explicit to avoid treating editing as publishing.
   let saveTimer;
   [titleInput, summaryInput, bodyInput, editorNoteInput, imageInput, orderInput].forEach(input => {
+    // Debounce existing-post writes so rapid typing produces one Firestore update instead of one per keystroke.
     input.addEventListener("input", () => {
       if (!post) return;
       window.clearTimeout(saveTimer);
@@ -1449,6 +1549,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
     });
   });
 
+  // Manual Save writes draft fields only; public content changes only through the separate publish control.
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!post || permissions.canEdit) save.disabled = true;
@@ -1463,6 +1564,7 @@ function createPostForm(post, permissions, onSave, onPublish, onComment, editorU
   return form;
 }
 
+// Mount create, templates, list, and editor views for this user and dispose their listeners together on auth changes.
 function mountEditor(user, permissions, posts) {
   const status = element("p", "news-editor-status");
   status.setAttribute("role", "status");
@@ -1475,6 +1577,7 @@ function mountEditor(user, permissions, posts) {
     const createDetails = element("details", "news-create-details");
     const createSummary = element("summary", "account-action");
     createSummary.textContent = "Create news post";
+    // Start new documents unpublished and seed draft/public fields from the same initial input values.
     const createForm = createPostForm(null, permissions, async (fields) => {
       await addDoc(newsCollection, {
         title: fields.draftTitle,
@@ -1513,18 +1616,24 @@ function mountEditor(user, permissions, posts) {
 
   let activePostId = null;
 
+  // Leave the document workspace and rebuild cards so its transient editor controls are discarded.
   function closeEditorView() {
+    // Leave the active document and rebuild the list so temporary editor listeners can be cleaned up.
     activePostId = null;
     renderPosts();
   }
 
+  // Open a post only when this account has edit permission; read-only publication controls remain in the list view.
   function openEditorView(post) {
+    // Enforce edit permission before replacing the list with a full document workspace.
     if (!permissions.canEdit) return;
     activePostId = post.id;
     renderPosts();
   }
 
+  // Rebuild the ordered post list and attach only the controls granted by the current permission set.
   function renderPosts() {
+    // Sort from stored order before rebuilding cards so drag operations always start from a stable sequence.
     const sortedPosts = [...posts].sort((first, second) => (first.order ?? 0) - (second.order ?? 0));
     list.replaceChildren();
     if (!sortedPosts.length) {
@@ -1542,6 +1651,7 @@ function mountEditor(user, permissions, posts) {
       if (permissions.canEdit) {
         editButton = makeButton("Edit", "news-edit-button");
         editButton.setAttribute("aria-expanded", activePostId === post.id ? "true" : "false");
+        // Open the document workspace only through this explicit permission-gated control.
         editButton.addEventListener("click", () => openEditorView(post));
         headerActions.append(editButton);
       }
@@ -1596,6 +1706,7 @@ function mountEditor(user, permissions, posts) {
         editor.hidden = false;
         const workspace = element("div", "news-document-workspace");
         const back = makeButton("‹ Back to posts", "news-document-back");
+        // Leave the active document view and let renderPosts rebuild the list in its latest Firestore order.
         back.addEventListener("click", closeEditorView);
         const documentView = element("div", "news-document-view");
         const documentHeader = element("div", "news-document-header");
@@ -1610,6 +1721,7 @@ function mountEditor(user, permissions, posts) {
         card.append(workspace);
       }
 
+      // Toggle publication state without copying drafts; only Update published pushes edited content to readers.
       statusButton.addEventListener("click", async () => {
         if (!permissions.canPublish) return;
         statusButton.disabled = true;
@@ -1630,14 +1742,18 @@ function mountEditor(user, permissions, posts) {
         // Rebuild contiguous order values before a batch commit so every card stays deterministically sorted after the move.
         card.draggable = true;
         card.classList.add("is-draggable");
+        // Store the post ID at drag start because the card list may rerender before a drop completes.
         card.addEventListener("dragstart", (event) => {
           dragSourceId = post.id;
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData("text/plain", post.id);
           card.classList.add("is-dragging");
         });
+        // Always remove the dragging style when the pointer operation ends, including canceled drops.
         card.addEventListener("dragend", () => card.classList.remove("is-dragging"));
+        // Allow this card to receive a drop; the following handler performs the Firestore order transaction.
         card.addEventListener("dragover", (event) => event.preventDefault());
+        // Reorder the local sequence, then batch contiguous order values so every reader sees a deterministic list.
         card.addEventListener("drop", async (event) => {
           event.preventDefault();
           const sourceId = dragSourceId || event.dataTransfer.getData("text/plain");
@@ -1666,6 +1782,7 @@ function mountEditor(user, permissions, posts) {
 
       if (permissions.canDelete) {
         const deleteButton = makeButton("Delete post", "news-delete-button");
+        // Confirm deletion and prevent duplicate requests while Firestore removes the selected post.
         deleteButton.addEventListener("click", async () => {
           if (!window.confirm(`Delete “${post.title || "Untitled"}”? This cannot be undone.`)) return;
           deleteButton.disabled = true;
@@ -1685,6 +1802,7 @@ function mountEditor(user, permissions, posts) {
   }
 
   renderPosts();
+  // Keep cards synchronized with Firestore while retaining one unsubscribe handle for account changes.
   const unsubscribe = onSnapshot(newsCollection, (snapshot) => {
     posts = snapshot.docs.map((document) => ({ id: document.id, ...document.data() }));
     renderPosts();
@@ -1694,6 +1812,7 @@ function mountEditor(user, permissions, posts) {
   return { status, toolbar, list, dispose: () => subscriptions.forEach(unsubscribe => unsubscribe()) };
 }
 
+// Rebuild permission-gated editor state on Auth changes and dispose old listeners before mounting the next session.
 async function initializeNewsEditor() {
   const container = document.querySelector("[data-news-editor]");
   let activeEditor;

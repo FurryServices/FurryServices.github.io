@@ -4,6 +4,7 @@ const dialog = document.querySelector("#account-dialog");
 const accountButton = document.querySelector("#account-button");
 const firebaseVersion = "11.10.0";
 
+// Build interface nodes with text content rather than HTML so user-provided account details stay inert.
 function element(tagName, className, text) {
   const node = document.createElement(tagName);
   if (className) node.className = className;
@@ -11,12 +12,14 @@ function element(tagName, className, text) {
   return node;
 }
 
+// Create non-submit buttons by default so actions inside forms never trigger accidental submissions.
 function button(label, className = "account-action") {
   const node = element("button", className, label);
   node.type = "button";
   return node;
 }
 
+// Translate Firebase and local validation codes into messages the account dialog can show directly.
 function explainAuthError(error) {
   const messages = {
     "auth/unauthorized-domain": "This site is not authorized in Firebase. Add its hostname under Authentication > Settings > Authorized domains.",
@@ -39,6 +42,7 @@ function explainAuthError(error) {
   return messages[error.code] || `Sign-in failed (${error.code || "unknown error"}).`;
 }
 
+// Derive a compact, stable avatar fallback from a display name or email when no photo is available.
 function makeInitialsAvatar(name, className = "account-avatar account-avatar-fallback") {
   const initials = String(name || "account")
     .split(/[\s@._-]+/)
@@ -52,6 +56,7 @@ function makeInitialsAvatar(name, className = "account-avatar account-avatar-fal
   return fallback;
 }
 
+// Convert the public username form into the reserved synthetic email used by Firebase email/password Auth.
 function usernameAuthEmail(value) {
   const username = String(value || "").trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
@@ -60,6 +65,7 @@ function usernameAuthEmail(value) {
   return `${username}@username.furryservices.invalid`;
 }
 
+// Keep the shared header control synchronized with the current Auth identity and its best available avatar.
 function updateAccountButton(user) {
   accountButton.replaceChildren();
   const displayName = user?.displayName || user?.email || "";
@@ -78,6 +84,7 @@ function updateAccountButton(user) {
     const avatar = element("img", "account-button-avatar");
     avatar.src = user.photoURL;
     avatar.alt = "";
+    // Replace a broken remote avatar once so the account control always retains a useful identity marker.
     avatar.addEventListener("error", () => avatar.replaceWith(fallback), { once: true });
     accountButton.append(avatar);
   } else {
@@ -85,6 +92,7 @@ function updateAccountButton(user) {
   }
 }
 
+// Load Firebase modules together, initialize shared account services, and bind all dialog flows after the DOM exists.
 async function initializeAccount() {
   const [appSdk, authSdk, storageSdk, firestoreSdk] = await Promise.all([
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-app.js`),
@@ -98,6 +106,7 @@ async function initializeAccount() {
   const database = firestoreSdk.getFirestore(app);
   let accountView = "summary";
 
+  // Build a labeled required input and return both nodes so each settings form can validate and read it directly.
   function createField(labelText, type, value = "", autocomplete = "") {
     const label = element("label", "account-field", labelText);
     const input = element("input", "account-input");
@@ -109,10 +118,12 @@ async function initializeAccount() {
     return { label, input };
   }
 
+  // Keep the current dialog view open and translate provider or Storage failures into a message beside the form.
   function renderAuthError(user, error) {
     render(user, explainAuthError(error), user ? accountView : "summary");
     if (!dialog.open) dialog.showModal();
   }
+  // Choose the matching provider flow because Firebase requires recent authentication for sensitive account changes.
   async function reauthenticateUser(user, currentPassword) {
     const providerIds = user.providerData.map((provider) => provider.providerId);
 
@@ -142,6 +153,7 @@ async function initializeAccount() {
     throw Object.assign(new Error(), { code: "auth/requires-recent-login" });
   }
 
+  // Rebuild the modal from Auth state so summary, sign-in, and settings views never retain stale controls.
   function render(user, message = "", view = "summary") {
     accountView = user ? view : "summary";
     const content = element("div", "account-dialog-content");
@@ -162,6 +174,7 @@ async function initializeAccount() {
         const avatar = element("img", "account-avatar");
         avatar.src = user.photoURL;
         avatar.alt = "";
+        // A missing remote profile image should fall back to initials instead of showing a broken image in the dialog.
         avatar.addEventListener("error", () => avatar.replaceWith(fallbackAvatar), { once: true });
         identity.append(avatar);
       } else {
@@ -172,6 +185,7 @@ async function initializeAccount() {
 
       if (view === "settings") {
         const backButton = button("Back to account", "account-action");
+        // Return to the summary view without restarting Auth or discarding the active user identity.
         backButton.addEventListener("click", () => render(user, message));
         content.append(backButton);
 
@@ -190,6 +204,7 @@ async function initializeAccount() {
         profileForm.append(displayName.label, photoUrl.label, uploadLabel);
         profileForm.append(element("p", "account-help", "Use a photo URL or upload a PNG, JPEG, GIF, or WebP under 5 MB."));
         profileForm.append(saveProfile);
+        // Validate and upload the optional file first, then update the Auth profile with the resulting photo URL.
         profileForm.addEventListener("submit", async (event) => {
           event.preventDefault();
           try {
@@ -238,6 +253,7 @@ async function initializeAccount() {
         const saveEmail = button("Update email");
         saveEmail.type = "submit";
         emailForm.append(saveEmail);
+        // Verify the new address before changing Auth so ownership confirmation remains part of the same account flow.
         emailForm.addEventListener("submit", async (event) => {
           event.preventDefault();
           const nextEmail = email.input.value.trim();
@@ -263,6 +279,7 @@ async function initializeAccount() {
           const savePassword = button("Change password");
           savePassword.type = "submit";
           passwordForm.append(currentPassword.label, newPassword.label, savePassword);
+          // Reauthenticate before changing credentials because Firebase rejects sensitive updates on stale sessions.
           passwordForm.addEventListener("submit", async (event) => {
             event.preventDefault();
             try {
@@ -281,9 +298,11 @@ async function initializeAccount() {
       } else {
         if (message) content.append(feedback);
         const settingsButton = button("Account settings");
+        // Keep account settings navigation inside the same modal and authenticated session.
         settingsButton.addEventListener("click", () => render(user, "", "settings"));
         content.append(settingsButton);
         const signOutButton = button("Sign out");
+        // Report sign-out failures in the account dialog instead of silently leaving stale UI state.
         signOutButton.addEventListener("click", async () => {
           try {
             await authSdk.signOut(auth);
@@ -309,6 +328,7 @@ async function initializeAccount() {
 
       for (const [label, action] of providerActions) {
         const providerButton = button(label);
+        // Each provider action uses the same error path so blocked popups and provider configuration issues are visible.
         providerButton.addEventListener("click", async () => {
           try {
             await action();
@@ -346,6 +366,7 @@ async function initializeAccount() {
       const submit = button("Sign in");
       submit.type = "submit";
       emailForm.append(emailLabel, passwordLabel, submit);
+      // Prevent the browser's form navigation and let Firebase own password validation and sign-in state changes.
       emailForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         try {
@@ -357,6 +378,7 @@ async function initializeAccount() {
       content.append(emailForm);
 
       const createButton = button("Create account", "account-action account-create");
+      // Validate both controls before account creation so the Firebase request only runs for a complete form.
       createButton.addEventListener("click", async () => {
         if (!emailInput.reportValidity() || !passwordInput.reportValidity()) return;
         try {
@@ -390,6 +412,7 @@ async function initializeAccount() {
             const usernameSubmit = button("Sign in with username");
             usernameSubmit.type = "submit";
             usernameForm.append(usernameLabel, usernamePasswordLabel, usernameSubmit);
+            // Reuse Firebase email/password Auth after mapping the entered username to its reserved internal email.
             usernameForm.addEventListener("submit", async (event) => {
               event.preventDefault();
               try {
@@ -406,11 +429,13 @@ async function initializeAccount() {
 
     if (user && view === "settings" && message) content.append(feedback);
     const closeButton = button("Close", "account-action account-close");
+    // Close only the modal; Firebase remains responsible for the current sign-in state.
     closeButton.addEventListener("click", () => dialog.close());
     content.append(closeButton);
     dialog.replaceChildren(content);
   }
 
+  // Broadcast the latest user, token claims, and self-profile permissions for shared UI without making them authoritative.
   authSdk.onAuthStateChanged(auth, async (user) => {
     // Claims and the self-profile are loaded separately so UI permissions can fall back to Firestore if claim refresh fails.
     updateAccountButton(user);
@@ -442,12 +467,14 @@ async function initializeAccount() {
       detail: { user, claims, firestorePermissions },
     }));
   });
+  // Clicking the backdrop dismisses the modal, while clicks inside the dialog leave the current form untouched.
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();
   });
 }
 
 initializeAccount().catch(() => {
+  // Keep the rest of the site usable if Firebase Auth cannot initialize, while telling the user why account actions are unavailable.
   const message = dialog.querySelector("p");
   if (message) message.textContent = "Firebase Authentication could not start. Check the Firebase web config and network connection.";
 });

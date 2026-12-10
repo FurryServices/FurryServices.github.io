@@ -31,6 +31,7 @@ const permissionGroups = [
   },
 ];
 
+// Build interface nodes with textContent so account data is displayed as text, never interpreted as markup.
 function element(tagName, className, text) {
   const node = document.createElement(tagName);
   if (className) node.className = className;
@@ -38,18 +39,21 @@ function element(tagName, className, text) {
   return node;
 }
 
+// Set button type explicitly because these controls are nested in forms with different submit behavior.
 function makeButton(label, type = "button", className = "account-action") {
   const node = element("button", className, label);
   node.type = type;
   return node;
 }
 
+// Reuse the status region for progress, success, and failure feedback across account-management actions.
 function showMessage(message, isError = false) {
   const status = container.querySelector(".manage-status");
   status.textContent = message;
   status.classList.toggle("is-error", isError);
 }
 
+// Translate callable error codes into deployment and permission guidance admins can act on.
 function describeError(error) {
   const code = error?.code || "";
   if (code.includes("permission-denied")) return "Admin permission is required for account management.";
@@ -64,6 +68,7 @@ function describeError(error) {
   return error?.message || "The request could not be completed.";
 }
 
+// Render only the permission fields supported by this application and return a reader for their current checkbox state.
 function createPermissionEditor(initial = {}) {
   const wrapper = element("div", "manage-permissions");
   const adminLabel = element("label", "manage-permission-option");
@@ -74,6 +79,7 @@ function createPermissionEditor(initial = {}) {
   wrapper.append(adminLabel);
 
   const controls = { "is admin": adminInput, groups: {} };
+  // Build checkboxes from the allowlisted groups so the editor never exposes permission keys the backend does not accept.
   for (const group of permissionGroups) {
     const fieldset = element("fieldset", "manage-permission-group");
     fieldset.append(element("legend", "", group.label));
@@ -106,6 +112,7 @@ function createPermissionEditor(initial = {}) {
   };
 }
 
+// Return a labeled, named input so forms can submit accessible controls and read them directly.
 function createField(labelText, type, name, autocomplete = "") {
   const label = element("label", "account-field", labelText);
   const input = element("input", "account-input");
@@ -117,6 +124,7 @@ function createField(labelText, type, name, autocomplete = "") {
   return { label, input };
 }
 
+// Build the managed-account form and pass a validated payload to the server-authorized callable.
 function createAccountForm(createManagedAccount) {
   const section = element("section", "manage-panel");
   section.append(element("h2", "", "Create account"));
@@ -137,6 +145,7 @@ function createAccountForm(createManagedAccount) {
   const submit = makeButton("Create account", "submit");
   form.append(typeLabel, displayName.label, identifier.label, password.label, editor.element, submit);
 
+  // Keep the identifier's input type, autocomplete, and pattern aligned with the selected account type.
   accountType.addEventListener("change", () => {
     const isEmail = accountType.value === "email";
     identifier.label.firstChild.textContent = isEmail ? "Email" : "Username";
@@ -146,6 +155,7 @@ function createAccountForm(createManagedAccount) {
     identifier.input.placeholder = isEmail ? "name@example.com" : "3–32 letters, numbers, . _ -";
   });
 
+  // Prevent navigation and serialize the chosen email-or-username field under the callable's expected key.
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     submit.disabled = true;
@@ -175,6 +185,7 @@ function createAccountForm(createManagedAccount) {
   return section;
 }
 
+// Render one managed profile with separate save and destructive actions so each server call stays explicit.
 function createUserCard(user, updatePermissions, deleteAccount) {
   const details = element("details", "managed-user-card");
   const summary = element("summary", "managed-user-summary");
@@ -188,6 +199,7 @@ function createUserCard(user, updatePermissions, deleteAccount) {
   const save = makeButton("Save permissions", "submit");
   const remove = makeButton("Delete account", "button", "account-action manage-delete");
   form.append(editor.element, save, remove);
+  // Save only permission changes, then reload the list so the UI reflects the server's normalized result.
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     save.disabled = true;
@@ -201,6 +213,7 @@ function createUserCard(user, updatePermissions, deleteAccount) {
       save.disabled = false;
     }
   });
+  // Require confirmation before the irreversible Auth/profile deletion and keep failures visible on the page.
   remove.addEventListener("click", async () => {
     if (!window.confirm(`Delete ${user.name || user.displayName || "this account"}? This cannot be undone.`)) return;
     remove.disabled = true;
@@ -223,6 +236,7 @@ let updatePermissions;
 let deleteAccount;
 let loadUsers;
 
+// Load Firebase callable services, mount the account UI, and fetch accounts only for authenticated sessions.
 async function initializeManage() {
   const [appSdk, authSdk, functionsSdk] = await Promise.all([
     import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js"),
@@ -250,7 +264,9 @@ async function initializeManage() {
   layout.append(createSection, usersSection);
   container.append(status, layout);
 
+  // Keep the user list loading state and server response in one reusable refresh function for all mutations.
   loadUsers = async () => {
+      // Replace stale rows before fetching so admins do not mistake previous data for the current server response.
     userList.replaceChildren(element("p", "", "Loading accounts..."));
     const response = await listManagedUsers();
     const users = response.data.users || [];
@@ -258,6 +274,7 @@ async function initializeManage() {
     if (users.length === 0) userList.append(element("p", "staff-empty", "No accounts found."));
   };
 
+  // Authentication decides when to request data; the callable still enforces the real admin permission on the server.
   authSdk.onAuthStateChanged(auth, async (user) => {
     // Authentication decides UI readiness, but the callable and Firebase rules perform the real admin authorization.
     if (!user) {
@@ -275,5 +292,6 @@ async function initializeManage() {
 }
 
 initializeManage().catch((error) => {
+  // Surface bootstrap failures in the page instead of leaving the initial permission check spinning forever.
   container.replaceChildren(element("p", "staff-empty", describeError(error)));
 });

@@ -23,6 +23,7 @@ const permissionFields = {
   ],
 };
 
+// Convert client-supplied permissions into the exact allowlisted shape used by claims and Firestore profiles.
 function normalizePermissions(value = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new HttpsError("invalid-argument", "Permissions must be an object.");
@@ -36,12 +37,14 @@ function normalizePermissions(value = {}) {
   return normalized;
 }
 
+// Recognize the admin claim formats already issued by older deployments during migration.
 function claimsGrantAdmin(claims = {}) {
   return claims.admin === true
     || claims.role === "admin"
     || (Array.isArray(claims.permissions) && claims.permissions.includes("admin"));
 }
 
+// Reject unauthenticated callers and return the verified UID only after a server-side admin check succeeds.
 async function requireAdmin(request) {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to manage accounts.");
 
@@ -55,6 +58,7 @@ async function requireAdmin(request) {
   throw new HttpsError("permission-denied", "Admin permission is required.");
 }
 
+// Normalize usernames before deriving their internal Auth email so casing cannot create duplicate identities.
 function normalizeUsername(value) {
   const username = String(value || "").trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
@@ -63,10 +67,12 @@ function normalizeUsername(value) {
   return username;
 }
 
+// Map username-only accounts to a reserved synthetic email because Firebase Auth requires an email identifier.
 function internalUsernameEmail(username) {
   return `${username}@username.furryservices.invalid`;
 }
 
+// Keep the Auth admin claim synchronized with the profile while preserving every unrelated custom claim.
 async function syncAdminClaim(uid, userPermissions) {
   const user = await auth.getUser(uid);
   const claims = { ...(user.customClaims || {}) };
@@ -86,6 +92,7 @@ async function syncAdminClaim(uid, userPermissions) {
   await auth.setCustomUserClaims(uid, claims);
 }
 
+// Return normalized profiles only after authorization so the client never becomes the source of admin access control.
 exports.listManagedUsers = onCall(callableOptions, async (request) => {
   await requireAdmin(request);
   const snapshot = await db.collection("users").get();
@@ -105,6 +112,7 @@ exports.listManagedUsers = onCall(callableOptions, async (request) => {
   };
 });
 
+// Create Auth identity, admin claims, and the matching profile as one guarded workflow with rollback on partial failure.
 exports.createManagedAccount = onCall(callableOptions, async (request) => {
   await requireAdmin(request);
 
@@ -162,6 +170,7 @@ exports.createManagedAccount = onCall(callableOptions, async (request) => {
   return { uid: user.uid, name: displayName, username, email: accountType === "email" ? email : null };
 });
 
+// Update profile permissions and Auth claims together, while preventing the caller from removing their own admin access.
 exports.updateManagedUserPermissions = onCall(callableOptions, async (request) => {
   const adminUid = await requireAdmin(request);
   const uid = String(request.data?.uid || "");
@@ -183,6 +192,7 @@ exports.updateManagedUserPermissions = onCall(callableOptions, async (request) =
   return { uid, permissions };
 });
 
+// Remove the Auth identity before its Firestore profile so a deleted profile cannot appear to represent a live account.
 exports.deleteManagedAccount = onCall(callableOptions, async (request) => {
   const adminUid = await requireAdmin(request);
   const uid = String(request.data?.uid || "");
