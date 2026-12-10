@@ -22,7 +22,7 @@ service firebase.storage {
 }
 ```
 
-The site uses Firebase Authentication for identity and Firebase Storage for uploaded profile photos. It does not create Firestore profile documents yet.
+The site uses Firebase Authentication for identity and Firebase Storage for uploaded profile photos. On sign-in, `account.js` creates a basic `users/{uid}` profile only if one is missing; existing managed profiles and their permissions are left untouched. New self-created profiles receive the default `user` role and no News or Admin permissions.
 
 ## Admin Navigation
 
