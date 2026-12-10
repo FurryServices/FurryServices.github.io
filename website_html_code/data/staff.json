@@ -1,2 +1,38 @@
 {
+  "21d85c4b6ab84a548680fca848ea1d8c": {
+    "name": "GaelTheProtogen{Fauntastic2027}",
+    "picture": "https://cdn.discordapp.com/embed/avatars/0.png",
+    "role": "Discord Mod, Drive Mod",
+    "veteran": "true"
+  },
+  "840e689f77a34a688b497aa50bd9f667": {
+    "name": "Vexari",
+    "picture": "https://cdn.discordapp.com/embed/avatars/0.png",
+    "role": "CEO",
+    "veteran": "false"
+  },
+  "a3b2edb17778439eb553c94ec62f9e83": {
+    "name": "Ricky 🍓",
+    "picture": "https://cdn.discordapp.com/embed/avatars/0.png",
+    "role": "Jr. Media Team",
+    "veteran": "false"
+  },
+  "aed6bb577a1c4c2c9406e941ff26d74a": {
+    "name": "DénaliLaDawg",
+    "picture": "https://cdn.discordapp.com/embed/avatars/0.png",
+    "role": "",
+    "veteran": "true"
+  },
+  "c62bbccfd4084b3e8264920623eced28": {
+    "name": "Silva",
+    "picture": "https://cdn.discordapp.com/embed/avatars/0.png",
+    "role": "Head Discord Mod, Head Event Team, Head Website Team",
+    "veteran": "false"
+  },
+  "e2119b57b3d94c529c2b518be4da347f": {
+    "name": "Midnight",
+    "picture": "https://cdn.discordapp.com/embed/avatars/0.png",
+    "role": "Trackers Manager",
+    "veteran": "false"
+  }
 }
