@@ -372,7 +372,7 @@ body {
   flex: 0 0 auto;
 }
 
-.fs-policy-band {
+  .fs-policy-band {
   display: flex;
   min-height: 64px;
   flex-wrap: wrap;
@@ -380,9 +380,9 @@ body {
   justify-content: space-between;
   gap: 8px 20px;
   padding: 12px clamp(20px, 5vw, 72px);
-  border-top: 1px solid rgba(255, 255, 255, 0.5);
-  background: rgba(055, 0, 042, 0.75);
-  color: rgba(255, 255, 255, 0.75);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  background: #211532;
+  color: rgba(255, 255, 255, 0.72);
   font-family: "Trebuchet MS", sans-serif;
   font-size: 12px;
 }
