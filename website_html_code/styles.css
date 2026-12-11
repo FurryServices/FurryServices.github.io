@@ -347,6 +347,15 @@ body {
   border-bottom-color: rgba(255, 255, 255, 0.85);
 }
 
+.nav-link:hover,
+.nav-link:focus-visible,
+.nav-group-button:hover,
+.nav-group-button:focus-visible {
+  border-bottom-color: var(--white);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--white);
+}
+
 .nav-stage {
   position: relative;
   width: 100%;
@@ -473,13 +482,20 @@ body {
   border-bottom-color: rgba(255, 255, 255, 0.85);
 }
 
-.nav-back {
+  .nav-back {
   min-height: 36px;
   margin-right: 16px;
   padding: 0 12px;
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: 3px;
   font-size: 12px;
+}
+
+.nav-back:hover,
+.nav-back:focus-visible {
+  border-color: var(--white);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--white);
 }
 
 .nav-arrow {
