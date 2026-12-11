@@ -111,7 +111,12 @@ function updateAccountButton(user) {
   }
 }
 
-// Load Firebase modules together, initialize shared account services, and bind all dialog flows after the DOM exists.
+/*
+ * Load Firebase App, Auth, and Firestore SDK modules as one initialization unit.
+ * Account setup waits for all three services because the dialog combines provider
+ * sign-in, profile bootstrap, sensitive credential updates, and profile deletion.
+ * The shared account state is then attached once, instead of being recreated on every render.
+ */
 async function initializeAccount() {
   const [appSdk, authSdk, firestoreSdk] = await Promise.all([
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-app.js`),
@@ -540,7 +545,12 @@ async function initializeAccount() {
     });
   }
 
-  // Broadcast the latest user, token claims, and self-profile permissions for shared UI without making them authoritative.
+  /*
+   * React whenever Firebase Auth signs a user in, signs a user out, or reports a session change.
+   * The handler first refreshes the account control, then reads token claims and the Firestore profile.
+   * Its custom event gives the navigation presentation-layer permissions; neither this event nor the
+   * browser UI is authoritative, because Firestore Rules and the server perform the real checks.
+   */
   authSdk.onAuthStateChanged(auth, async (user) => {
     // Claims and the self-profile are loaded separately so UI permissions can fall back to Firestore if claim refresh fails.
     updateAccountButton(user);
@@ -549,12 +559,22 @@ async function initializeAccount() {
     let claims = {};
     let firestorePermissions = {};
     if (user) {
+      /*
+       * Custom claims are read first because they may grant access after a trusted
+       * server issued an admin or migrated permission claim. A claims read failure
+       * is not fatal; the profile-backed fallback below is still checked.
+       */
       try {
         claims = (await user.getIdTokenResult()).claims;
       } catch {
         claims = {};
       }
 
+      /*
+       * Bootstrap the profile only when needed, then extract its permission map for
+       * presentation gating. Existing managed permissions are preserved by the
+       * transaction in ensureUserProfile, so this listener does not demote users.
+       */
       try {
         const profile = await ensureUserProfile(user);
         const profilePermissions = profile.permissions || null;
@@ -572,7 +592,11 @@ async function initializeAccount() {
       detail: { user, claims, firestorePermissions },
     }));
   });
-  // Clicking the backdrop dismisses the modal, while clicks inside the dialog leave the current form untouched.
+  /*
+   * Treat a click on the dialog backdrop as close-only behavior.
+   * Clicks inside the dialog, including whitespace and form fields, must not
+   * unexpectedly discard unsaved account information or close the active view.
+   */
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();
   });

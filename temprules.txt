@@ -1,12 +1,16 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Keep signed-in checks small and reusable so every permission rule applies the same authentication baseline.
+    // Start every protected access decision from a verified signed-in Auth request.
+    // This helper keeps the authentication baseline consistent and prevents permission
+    // lookups from treating anonymous browser sessions as authorized users.
     function signedIn() {
       return request.auth != null;
     }
 
-    // Read the caller's own profile-backed admin flag only after confirming a signed-in request.
+    // Read the caller's own profile when no admin claim is available. This fallback
+    // supports migrated accounts and existing profiles while keeping the lookup limited
+    // to the authenticated user's own users/{uid} document.
     function profileIsAdmin() {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return signedIn()
@@ -14,7 +18,9 @@ service cloud.firestore {
         && get(userPath).data.get('permissions', {}).get('is admin', false) == true;
     }
 
-    // Accept supported claim formats plus the profile fallback to bridge claim refreshes and older account records.
+    // Accept current and legacy admin claim shapes for compatibility during migrations.
+    // The profile fallback below is intentionally secondary: it lets existing accounts
+    // retain access without forcing every browser session to refresh its custom claims.
     function isAdmin() {
       return signedIn() && (
         request.auth.token.get('admin', false) == true ||
@@ -26,7 +32,9 @@ service cloud.firestore {
       );
     }
 
-    // Staff Chat is available to global admins or users with the dedicated permission; accept the former key during the rename.
+    // Determine whether a signed-in account may read or create Staff Chat messages.
+    // Global admins pass automatically; normal staff use Team.StaffChat. Team.AdminChat
+    // remains accepted as a migration fallback until old profiles are fully normalized.
     function canUseStaffChat() {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return isAdmin() || (
@@ -39,7 +47,9 @@ service cloud.firestore {
       );
     }
 
-    // Centralize News permission lookup so collection rules cannot drift between capabilities.
+    // Centralize all News capability checks in one function. This prevents collection
+    // rules for drafts, templates, comments, and publishing from drifting into slightly
+    // different permission names or combining capabilities in inconsistent ways.
     function hasNewsPermission(permission) {
       let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return isAdmin() || (
@@ -84,7 +94,9 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Let clients initialize their own profiles only with the complete default permission map, never with grants.
+    // Validate the exact all-false profile map used for a user's first self-created profile.
+    // This lets account bootstrap create a safe document while forbidding a browser from
+    // inserting is-admin, News, or Team grants during profile creation.
     function validDefaultPermissions(permissions) {
       let news = permissions.get('News', {});
       let team = permissions.get('Team', {});
@@ -113,7 +125,9 @@ service cloud.firestore {
         && team.get('StaffChat', true) == false;
     }
 
-    // Users may read their own profile; only admins can change permissions or remove another profile.
+    // Control the users collection. Users may read or delete only their own profile,
+    // while admins may manage all profiles. Self-updates are restricted to profile fields;
+    // role and permission maps cannot be changed by the account owner's own browser write.
     match /users/{userId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
 
@@ -143,7 +157,9 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Chat reads and creates require Staff Chat access; messages are immutable after creation.
+    // Bound both Staff Chat reads and creates by the dedicated permission or admin fallback.
+    // Messages are immutable after creation so clients cannot silently replace or delete history;
+    // sender IDs must also match the authenticated account that creates the document.
     match /admin_chat/{messageId} {
       allow read: if canUseStaffChat();
       allow create: if canUseStaffChat()
@@ -159,7 +175,9 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Published posts are public; drafts and all mutations remain governed by explicit News capabilities.
+    // Separate public News reads from protected draft operations. Published posts are public,
+    // but creation, draft edits, publication changes, and deletion depend on exact News capabilities;
+    // fields and allowed diff areas are also constrained by the surrounding rule text.
     match /news/{postId} {
       allow read: if resource.data.published == true
         || hasNewsPermission('canCreate')
@@ -193,7 +211,9 @@ service cloud.firestore {
       allow delete: if hasNewsPermission('canDelete');
     }
 
-    // Templates are shared assets with separate AddTemplate, EditTemplate, and RemoveTemplate capabilities.
+    // Templates are shared assets with independent lifecycle permissions. Creating, editing,
+    // and deleting are separate capabilities, and reads remain available to News creators or
+    // other explicitly allowed staff roles when template application is needed.
     match /news_templates/{templateId} {
       allow read: if hasNewsPermission('canCreate') || hasNewsPermission('AddTemplate') || hasNewsPermission('EditTemplate') || hasNewsPermission('RemoveTemplate') || isAdmin();
       allow create: if (hasNewsPermission('AddTemplate') || isAdmin())
@@ -242,7 +262,9 @@ service cloud.firestore {
       }
     }
 
-    // Unknown collections fail closed for regular users and remain available only to admins.
+    // Fail closed for collections not explicitly modeled above. Regular users receive no
+    // implicit access, while an admin profile or supported admin claim can manage them.
+    // New collections should receive a deliberate match block instead of relying on this catch-all.
     match /{document=**} {
       allow read, write: if isAdmin();
     }
