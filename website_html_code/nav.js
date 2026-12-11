@@ -74,7 +74,9 @@ const navigationItems = [
     ],
   },
   { type: "link", label: "News", path: "sites/news.html" },
-  { type: "link", label: "Picture Corner", path: "sites/picture_corner.html" }
+  { type: "link", label: "Picture Corner", path: "sites/picture_corner.html" },
+  { type: "link", label: "Terms of Service", path: "sites/terms.html" },
+  { type: "link", label: "Privacy Policy", path: "sites/privacy.html" },
 ];
 const logoUrl = new URL("pics/logos/Default no text.png", scriptUrl);
 const homeItem = navigationItems.find((item) => item.type === "link" && item.label === "Home");

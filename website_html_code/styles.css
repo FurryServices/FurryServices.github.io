@@ -16,7 +16,7 @@ body {
 }
 
 body {
-  background: #211532;
+  background: rgba(105, 0, 92, 1);
 }
 
 /* The shared header floats above page content so each route can keep its own hero/layout. */
@@ -358,6 +358,51 @@ body {
   flex: 0 0 auto;
 }
 
+.fs-policy-band {
+  display: flex;
+  min-height: 64px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 12px clamp(20px, 5vw, 72px);
+  border-top: 1px solid rgba(255, 255, 255, 0.5);
+  background: rgba(055, 0, 042, 0.75);
+  color: rgba(255, 255, 255, 0.75);
+  font-family: "Trebuchet MS", sans-serif;
+  font-size: 12px;
+}
+
+.fs-policy-attribution {
+  margin: 0;
+}
+
+.fs-policy-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.fs-policy-link {
+  color: rgba(255, 255, 255, 0.88);
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+
+.fs-policy-link:hover,
+.fs-policy-link:focus-visible {
+  color: var(--white);
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .fs-policy-band {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+}
+
 .nav-item {
   min-width: 0;
   transition: transform 420ms cubic-bezier(0.2, 0.75, 0.25, 1), opacity 300ms ease;
@@ -445,15 +490,23 @@ body {
 }
 
 .hero {
+  position: relative;
   display: grid;
-  min-height: 100vh;
-  min-height: 100svh;
+  min-height: calc(100vh - 64px);
+  min-height: calc(100svh - 64px);
   place-items: center;
   overflow: hidden;
   isolation: isolate;
-  background-image: url("pics/backgrounds/Pic-Pink-Gasstation.jpg");
-  background-position: center center;
-  background-size: cover;
+}
+
+.hero-background {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
 }
 
 .hero-content {
@@ -564,7 +617,7 @@ body {
 
 .picture-corner-page {
   min-height: 100vh;
-  background: #211532;
+  background: solid rgba(18, 15, 24, 0.7);
 }
 
 .picture-corner-main {
@@ -721,26 +774,88 @@ body {
   }
 }
 
+/* Keep short directory pages from leaving their policy footer floating halfway up the viewport. */
 .directory-page {
+  display: flex;
   min-height: 100vh;
+  min-height: 100svh;
+  flex-direction: column;
   background: #c9a4b5;
 }
 
-.directory-main {
+/* Keep legal text easy to read without framing each section as a separate card. */
+.legal-content {
+  width: min(100% - 48px, 900px);
+  margin: 0 auto;
+  padding: 32px 0 64px;
+  color: rgba(255, 255, 255, 0.92);
+  font-family: "Trebuchet MS", sans-serif;
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.legal-content section + section {
+  margin-top: 30px;
+}
+
+.legal-content h2 {
+  margin: 0 0 10px;
+  color: var(--white);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.legal-content p,
+.legal-content ul {
+  margin: 0 0 12px;
+}
+
+.legal-content ul {
+  padding-left: 24px;
+}
+
+.legal-content a {
+  color: #ffe2ef;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 700px) {
+  .legal-content {
+    width: calc(100% - 40px);
+    padding-top: 24px;
+    font-size: 15px;
+  }
+
+  .legal-content h2 {
+    font-size: 20px;
+  }
+}
+
+  .directory-main {
+  flex: 1;
   color: var(--white);
   font-family: "Trebuchet MS", sans-serif;
 }
 
 .directory-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   min-height: 320px;
   flex-direction: column;
   justify-content: flex-end;
   gap: 8px;
   padding: 150px clamp(24px, 6vw, 72px) 36px;
-  background-image: linear-gradient(rgba(13, 12, 17, 0.42), rgba(13, 12, 17, 0.62)), url("pics/backgrounds/Pic-Pink-Gasstation.jpg");
-  background-position: center;
-  background-size: cover;
+  background: #211532;
+}
+
+.directory-hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(rgba(13, 12, 17, 0.42), rgba(13, 12, 17, 0.62));
+  content: "";
 }
 
 .directory-kicker {
@@ -855,7 +970,7 @@ body {
 }
 
 .about-page {
-  background: #c9a4b5;
+  background: solid rgba(201, 164, 181, 0.7); 
 }
 
 .about-site {
@@ -864,15 +979,24 @@ body {
 }
 
 .about-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: grid;
   min-height: 420px;
   min-height: min(52svh, 460px);
   place-items: center;
   padding: 96px 24px 48px;
-  background-image: linear-gradient(rgba(13, 12, 17, 0.35), rgba(13, 12, 17, 0.48)), url("pics/backgrounds/about-hero.jpg");
-  background-position: center;
-  background-size: cover;
+  background: #211532;
   text-align: center;
+}
+
+.about-hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(rgba(13, 12, 17, 0.35), rgba(13, 12, 17, 0.48));
+  content: "";
 }
 
 .about-hero h1 {
