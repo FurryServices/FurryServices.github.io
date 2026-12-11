@@ -362,5 +362,6 @@ document.addEventListener("furry-auth-state", (event) => {
 
 const accountScript = document.createElement("script");
 accountScript.type = "module";
-accountScript.src = new URL("account.js", scriptUrl).href;
+// Cache-bust the account settings module so new account actions do not wait for a stale browser copy.
+accountScript.src = new URL("account.js?v=3", scriptUrl).href;
 document.body.append(accountScript);

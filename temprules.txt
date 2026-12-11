@@ -134,7 +134,7 @@ service cloud.firestore {
           .hasOnly(['displayName', 'photoURL', 'email', 'updatedAt'])
       );
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == userId);
     }
 
     // Legacy posts remain publicly readable, but mutations stay restricted to admins.

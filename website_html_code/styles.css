@@ -180,6 +180,20 @@ body {
   font-size: 15px;
 }
 
+.account-danger-section {
+  border-top-color: rgba(255, 150, 150, 0.42);
+}
+
+.account-danger-section h3 {
+  color: #ffd1d1;
+}
+
+.account-delete {
+  border-color: rgba(255, 150, 150, 0.65);
+  color: #ffd1d1;
+  justify-self: start;
+}
+
 .account-provider-list,
 .account-email-form {
   display: grid;

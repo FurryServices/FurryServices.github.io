@@ -38,6 +38,7 @@ function explainAuthError(error) {
     "account/invalid-avatar-type": "Choose a PNG, JPEG, GIF, or WebP image.",
     "account/avatar-too-large": "Choose an image smaller than 5 MB.",
     "account/invalid-username": "Username must be 3–32 letters, numbers, dots, underscores, or hyphens.",
+    "account/delete-confirmation-required": "Type DELETE exactly to confirm account deletion.",
   };
   return messages[error.code] || `Sign-in failed (${error.code || "unknown error"}).`;
 }
@@ -295,6 +296,55 @@ async function initializeAccount() {
           passwordSection.append(element("p", "account-feedback", "Your password is managed by your sign-in provider."));
         }
         content.append(passwordSection);
+
+        // Require confirmation and recent authentication before permanently removing the signed-in account.
+        const deleteSection = element("section", "account-settings-section account-danger-section");
+        deleteSection.append(element("h3", "", "Delete account"));
+        deleteSection.append(element("p", "account-help", "This permanently removes your sign-in, profile, and uploaded avatar. It cannot be undone."));
+        const deleteForm = element("form", "account-email-form");
+        const hasPasswordProviderForDelete = user.providerData.some((provider) => provider.providerId === "password");
+        const deletePassword = hasPasswordProviderForDelete
+          ? createField("Current password", "password", "", "current-password")
+          : null;
+        if (deletePassword) deleteForm.append(deletePassword.label);
+        const confirmDelete = createField("Type DELETE to confirm", "text", "", "off");
+        confirmDelete.input.pattern = "DELETE";
+        deleteForm.append(confirmDelete.label);
+        const deleteButton = button("Delete my account", "account-action account-delete");
+        deleteButton.type = "submit";
+        deleteForm.append(deleteButton);
+
+        deleteForm.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (confirmDelete.input.value !== "DELETE") {
+            renderAuthError(auth.currentUser, Object.assign(new Error(), { code: "account/delete-confirmation-required" }));
+            return;
+          }
+
+          deleteButton.disabled = true;
+          try {
+            await reauthenticateUser(auth.currentUser, deletePassword?.input.value);
+
+            if (auth.currentUser.photoURL && auth.currentUser.photoURL.includes("firebasestorage.googleapis.com")) {
+              try {
+                await storageSdk.deleteObject(storageSdk.ref(storage, `avatars/${auth.currentUser.uid}/profile`));
+              } catch (storageError) {
+                if (storageError.code !== "storage/object-not-found") throw storageError;
+              }
+            }
+
+            await firestoreSdk.deleteDoc(firestoreSdk.doc(database, "users", auth.currentUser.uid));
+            await authSdk.deleteUser(auth.currentUser);
+            await dialog.close();
+          } catch (error) {
+            renderAuthError(auth.currentUser, error);
+          } finally {
+            deleteButton.disabled = false;
+          }
+        });
+
+        deleteSection.append(deleteForm);
+        content.append(deleteSection);
       } else {
         if (message) content.append(feedback);
         const settingsButton = button("Account settings");
