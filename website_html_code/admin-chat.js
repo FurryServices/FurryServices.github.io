@@ -14,6 +14,11 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
+/*
+ * Initialize Firebase once for the chat page and keep its DOM subtree isolated.
+ * Authorization is checked from both custom claims and the Firestore profile;
+ * Firebase Rules remain the final boundary for every read and write.
+ */
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);

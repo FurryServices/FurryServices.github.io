@@ -1,3 +1,8 @@
+/*
+ * Convert supported site Markdown into safe DOM nodes.
+ * This module intentionally uses text nodes and a small allowlist of elements,
+ * so article formatting cannot become arbitrary executable HTML.
+ */
 // Keep this compatibility helper explicit for callers that need a string conversion before DOM insertion.
 export function escapeText(value) {
   return String(value);

@@ -3,6 +3,12 @@ import { collection, getFirestore, onSnapshot, query, where } from "https://www.
 import { firebaseConfig } from "./firebase-config.js";
 import { renderMarkdown } from "./markdown.js?v=2";
 
+/*
+ * Implement the public News feed only: render published posts, open articles in
+ * a modal, sort by the stored order, and ignore draft records unless rules expose
+ * them intentionally. This module has no editing or publishing responsibilities.
+ */
+
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const feed = document.querySelector("[data-news-feed]");

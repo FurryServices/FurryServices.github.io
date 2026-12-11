@@ -10,7 +10,10 @@
   <link rel="stylesheet" href="../website_html_code/styles.css?v=20261211a">
 </head>
 <body class="directory-page">
-  <!-- Staff Chat mounts into this permission-checked target after the shared navigation initializes Auth. -->
+  <!--
+    Staff Chat owns the permission-checked mount point only.
+    Authentication, message rendering, live listeners, and sending are handled by admin-chat.js.
+  -->
   <main class="directory-main">
     <header class="directory-hero">
       <img class="hero-background" src="../website_html_code/pics/backgrounds/Pic-Pink-Gasstation.jpg" alt="" aria-hidden="true">

@@ -1,4 +1,8 @@
-// Firebase web configuration identifies the project; authorization remains enforced by Firebase Auth and Security Rules.
+/*
+ * This object identifies the public Firebase web app and hosting services.
+ * It is not a secret and is not an authorization boundary: Firebase Auth,
+ * Firestore Rules, and profile permissions enforce access to protected data.
+ */
 export const firebaseConfig = {
   apiKey: "AIzaSyCD-jEkkzsm6OpOcbQ-KUGKn4i2gXnxR84",
   authDomain: "furry-services.firebaseapp.com",

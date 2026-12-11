@@ -10,7 +10,10 @@
   <link rel="stylesheet" href="../website_html_code/styles.css?v=20261211a">
 </head>
 <body class="directory-page">
-  <!-- The feed begins with a loading status and is replaced by the published-news Firestore listener. -->
+  <!--
+    The News page owns only the page header and feed mount point.
+    The module below resolves permissions and replaces the loading status with live published posts.
+  -->
   <main class="directory-main">
     <header class="directory-hero">
       <img class="hero-background" src="../website_html_code/pics/backgrounds/Pic-Pink-Gasstation.jpg" alt="" aria-hidden="true">

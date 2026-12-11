@@ -15,6 +15,12 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { renderMarkdown } from "./markdown.js";
 
+/*
+ * Implement the permission-gated News workspace: drafts, publication state,
+ * ordering, templates, formula fields, editorial comments, and live listener
+ * cleanup. Public published rendering is deliberately handled by news.js instead.
+ */
+
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);

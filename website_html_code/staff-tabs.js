@@ -1,3 +1,8 @@
+/*
+ * Build the current and veteran staff directories from one local JSON manifest.
+ * This module owns role normalization, tab construction, roster grouping, and
+ * all DOM rendering; the HTML pages only provide a mount point and view marker.
+ */
 (() => {
 const scriptUrl = new URL(document.currentScript.src);
 const siteRoot = new URL("../", scriptUrl);
@@ -189,7 +194,11 @@ function createRoster(members, showFormerRoles = false) {
   return roster;
 }
 
-// Build current staff leader/team views and place members without a recognized role in a separate section.
+/*
+ * Render current staff as Leaders and Teams tabbed views.
+ * Members with no recognized role are placed in an explicit unassigned section,
+ * while a single person can appear under multiple roles when role strings say so.
+ */
 function renderCurrentStaff(container, data) {
   const membersById = new Map(data.currentMembers.map((member) => [member.id, member]));
   const leaderRoles = LEADER_DEFINITIONS;
@@ -292,7 +301,11 @@ function renderCurrentStaff(container, data) {
   initializeTabList(teamTablist);
 }
 
-// Render former staff using the same normalized roster while retaining each member's historical roles.
+/*
+ * Render the veterans view with the same card layout as current staff.
+ * The historical role list is added to each card instead of assigning veterans
+ * back into current leader or team sections.
+ */
 function renderVeterans(container, data) {
   container.replaceChildren(createRoster(data.veterans, true));
 }

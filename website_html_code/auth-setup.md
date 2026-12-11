@@ -5,24 +5,8 @@
 3. For GitHub, configure the OAuth app client ID and client secret in Firebase Console. Do not put the client secret in this repository.
 4. Discord is optional. It requires Firebase Identity Platform with an OIDC provider configured for Discord. Set `discordProviderId` in `firebase-config.js` to that provider ID after setup.
 5. Keep Firestore security rules restrictive. Firebase client configuration is public and does not secure Firestore by itself.
-6. Enable Firebase Storage for profile photo uploads and deploy restrictive Storage rules. For the current upload path (`avatars/{uid}/profile`), a suitable starting rule is:
 
-```text
-rules_version = '2';
-service firebase.storage {
-	match /b/{bucket}/o {
-		match /avatars/{userId}/profile {
-			allow read: if true;
-			allow write: if request.auth != null
-				&& request.auth.uid == userId
-				&& request.resource.size <= 5 * 1024 * 1024
-				&& request.resource.contentType.matches('image/(png|jpeg|gif|webp)');
-		}
-	}
-}
-```
-
-The site uses Firebase Authentication for identity and Firebase Storage for uploaded profile photos. On sign-in, `account.js` creates a basic `users/{uid}` profile only if one is missing; existing managed profiles and their permissions are left untouched. New self-created profiles receive the default `user` role and no News or Admin permissions.
+The site uses Firebase Authentication for identity and Firestore for account profiles and community features. On sign-in, `account.js` creates a basic `users/{uid}` profile only if one is missing; existing managed profiles and their permissions are left untouched. New self-created profiles receive the default `user` role and no News or Admin permissions. Profile photos use direct image URLs rather than Firebase Storage uploads.
 
 ## Admin Navigation
 

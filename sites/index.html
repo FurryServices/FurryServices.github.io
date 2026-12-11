@@ -12,7 +12,10 @@
 <body>
   <!-- The shared navigation script creates the site header and account dialog before the home hero is used. -->
   <script src="../website_html_code/nav.js?v=20261211a" defer></script>
-  <!-- Keep the home page intentionally small: shared navigation plus the branded hero are its full content. -->
+  <!--
+    The home page owns only the branded hero and shared policy footer.
+    Navigation, account controls, and legal links are injected or placed by shared modules.
+  -->
   <main id="home" class="hero" aria-labelledby="welcome-title">
     <img class="hero-background" src="../website_html_code/pics/backgrounds/Pic-Pink-Gasstation.jpg" alt="" aria-hidden="true">
     <div class="hero-content">

@@ -1,3 +1,8 @@
+/*
+ * Run a bounded, accessible picture slideshow from a local JSON manifest.
+ * Manual navigation and reduced-motion preferences share the same timer state,
+ * while the manifest reload controls the complete set of available photos.
+ */
 (() => {
   const scriptUrl = new URL(document.currentScript.src);
   const siteRoot = new URL("../", scriptUrl);

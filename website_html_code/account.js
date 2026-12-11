@@ -4,7 +4,11 @@ const dialog = document.querySelector("#account-dialog");
 const accountButton = document.querySelector("#account-button");
 const firebaseVersion = "11.10.0";
 
-// Build interface nodes with text content rather than HTML so user-provided account details stay inert.
+/*
+ * Build ordinary DOM elements with text content instead of innerHTML.
+ * Account names and provider-supplied values pass through this helper, so this is
+ * the main defense against treating user-controlled text as markup.
+ */
 function element(tagName, className, text) {
   const node = document.createElement(tagName);
   if (className) node.className = className;
@@ -12,7 +16,11 @@ function element(tagName, className, text) {
   return node;
 }
 
-// Create non-submit buttons by default so actions inside forms never trigger accidental submissions.
+/*
+ * Create a button that does not submit its surrounding form unless an explicit
+ * caller changes the type. This keeps settings, sign-in, and account actions
+ * isolated and makes accidental form submission less likely.
+ */
 function button(label, className = "account-action") {
   const node = element("button", className, label);
   node.type = "button";
@@ -41,7 +49,11 @@ function explainAuthError(error) {
   return messages[error.code] || `Sign-in failed (${error.code || "unknown error"}).`;
 }
 
-// Derive a compact, stable avatar fallback from a display name or email when no photo is available.
+/*
+ * Build a deterministic initials avatar for accounts without a photo URL.
+ * It splits names at common separators and keeps only the first two initials,
+ * giving the header and dialog a readable fallback instead of a broken image.
+ */
 function makeInitialsAvatar(name, className = "account-avatar account-avatar-fallback") {
   const initials = String(name || "account")
     .split(/[\s@._-]+/)
@@ -55,7 +67,11 @@ function makeInitialsAvatar(name, className = "account-avatar account-avatar-fal
   return fallback;
 }
 
-// Convert the public username form into the reserved synthetic email used by Firebase email/password Auth.
+/*
+ * Firebase Email/Password authentication requires an email-shaped identifier.
+ * Username-only accounts are mapped to this reserved synthetic domain, while
+ * Firebase profile and display-name fields remain responsible for the public identity.
+ */
 function usernameAuthEmail(value) {
   const username = String(value || "").trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
@@ -64,7 +80,11 @@ function usernameAuthEmail(value) {
   return `${username}@username.furryservices.invalid`;
 }
 
-// Keep the shared header control synchronized with the current Auth identity and its best available avatar.
+/*
+ * Synchronize the header account control with the current Firebase Auth identity.
+ * It replaces the silhouette with a photo or initials fallback and keeps the
+ * button label and tooltip aligned with the most recent display name.
+ */
 function updateAccountButton(user) {
   accountButton.replaceChildren();
   const displayName = user?.displayName || user?.email || "";
@@ -120,7 +140,11 @@ async function initializeAccount() {
     render(user, explainAuthError(error), user ? accountView : "summary");
     if (!dialog.open) dialog.showModal();
   }
-  // Choose the matching provider flow because Firebase requires recent authentication for sensitive account changes.
+  /*
+   * Reauthenticate for sensitive operations such as email, password, and account deletion.
+   * Firebase distinguishes provider sessions, so password accounts use credentials while
+   * Google, GitHub, and Discord accounts require their matching popup flow.
+   */
   async function reauthenticateUser(user, currentPassword) {
     const providerIds = user.providerData.map((provider) => provider.providerId);
 
@@ -150,7 +174,11 @@ async function initializeAccount() {
     throw Object.assign(new Error(), { code: "auth/requires-recent-login" });
   }
 
-  // Rebuild the modal from Auth state so summary, sign-in, and settings views never retain stale controls.
+  /*
+   * Rebuild the account dialog from current Firebase Auth state.
+   * Every view is remounted rather than patched incrementally, preventing old
+   * forms, credentials, and provider actions from surviving a sign-in change.
+   */
   function render(user, message = "", view = "summary") {
     accountView = user ? view : "summary";
     const content = element("div", "account-dialog-content");
@@ -468,7 +496,11 @@ async function initializeAccount() {
     dialog.replaceChildren(content);
   }
 
-  // Create a basic self-owned profile only when absent; the transaction prevents first-login setup from overwriting an admin-managed document.
+  /*
+   * Create a basic user-owned Firestore profile only when one does not exist.
+   * The transaction makes first-login setup safe for concurrent sign-ins and
+   * prevents this bootstrap path from replacing an admin-managed profile.
+   */
   async function ensureUserProfile(user) {
     const profileReference = firestoreSdk.doc(database, "users", user.uid);
     return firestoreSdk.runTransaction(database, async (transaction) => {

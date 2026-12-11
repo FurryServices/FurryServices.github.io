@@ -1,3 +1,8 @@
+/*
+ * Resolve relative site and asset URLs from this script's own location.
+ * This allows the shared navigation to work on nested routes without
+ * hardcoding the repository host or duplicating path logic in each page.
+ */
 const scriptUrl = new URL(document.currentScript.src);
 const siteRoot = new URL("../", scriptUrl);
 const navigationItems = [
@@ -140,7 +145,11 @@ nav.setAttribute("aria-label", "Main navigation");
 navStage.className = "nav-stage";
 rootPanel.className = "nav-panel nav-root";
 
-// Build one accessible navigation link and mark the active local route when it matches the current page.
+/*
+ * Build a navigation link and mark only same-origin routes that match the
+ * current pathname. External links continue to use the existing separate
+ * target and rel handling in the recursive menu renderer.
+ */
 function createLink(label, url, current = false) {
   const link = document.createElement("a");
   link.className = "nav-link";
@@ -170,7 +179,11 @@ function containsCurrentPage(items) {
   });
 }
 
-// Move navigation state into a submenu while preserving a stack entry for Escape and Back navigation.
+/*
+ * Transition from a parent navigation panel to a nested submenu.
+ * The stack entry stores every node needed for Back and Escape navigation,
+ * including the sibling positions that restore the previous animation state.
+ */
 function setGroupOpen(groupButton, submenu, parentPanel, siblingEntries, selectedIndex, moveFocus = true) {
   groupButton.setAttribute("aria-expanded", "true");
   parentPanel.setAttribute("aria-hidden", "true");
@@ -288,7 +301,11 @@ function renderItems(items, panel, isRoot = false) {
   }
 }
 
-// Hide unavailable routes using claims/profile data for convenience; protected pages and Firestore rules still authorize actions.
+/*
+ * Hide unavailable routes using Firebase claims and the user's profile fallback.
+ * This is presentation gating only: Firestore Rules and server-side checks remain
+ * the authoritative security boundary for protected pages and actions.
+ */
 function applyNavigationPermissions(claims = {}, firestorePermissions = {}) {
   // Hidden navigation entries are presentation gating only; every protected page also relies on Firebase Auth/rules.
   const permissions = Array.isArray(claims.permissions) ? claims.permissions : [];

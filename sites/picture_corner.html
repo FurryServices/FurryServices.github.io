@@ -11,6 +11,10 @@
 </head>
 <body>
 <body class="picture-corner-page">
+  <!--
+    This page owns the static gallery stage and controls.
+    picture-corner.js supplies image loading, autoplay, and arrow-key behavior.
+  -->
   <!-- The gallery script fills these stable controls from the photo manifest and keeps keyboard navigation available. -->
   <main class="picture-corner-main">
     <header class="picture-corner-heading">
@@ -40,6 +44,9 @@
       <a class="fs-policy-link" href="privacy.html">Privacy Policy</a>
     </div>
   </div>
-  <!-- The shared header and gallery behavior are separate so this page can load its slideshow independently. -->
+  <!--
+    The Picture Corner page owns the stage markup and static controls.
+    Its script loads the image manifest, updates the position, and manages slideshow playback.
+  -->
   <script src="../website_html_code/nav.js?v=20261211a" defer></script>
   <script src="../website_html_code/picture-corner.js" defer></script>

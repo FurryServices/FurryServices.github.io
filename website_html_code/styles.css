@@ -19,7 +19,11 @@ body {
   background: rgba(105, 0, 92, 1);
 }
 
-/* The shared header floats above page content so each route can keep its own hero/layout. */
+/*
+ * Shared header and account surface.
+ * These rules control the overlaid header, account dialog, brand, and account avatar
+ * consistently across every route; page-specific hero sizing remains below.
+ */
 .site-header {
   position: absolute;
   z-index: 2;
@@ -645,6 +649,10 @@ body {
   }
 }
 
+/*
+ * Picture Corner page and gallery surface.
+ * These rules control the stage, controls, and responsive slideshow dimensions.
+ */
 .picture-corner-page {
   min-height: 100vh;
   background: solid rgba(18, 15, 24, 0.7);
@@ -813,7 +821,10 @@ body {
   background: #c9a4b5;
 }
 
-/* Keep legal text easy to read without framing each section as a separate card. */
+/*
+ * Legal page typography and spacing.
+ * Terms and Privacy use the same readable long-form layout instead of card-shaped sections.
+ */
 .legal-content {
   width: min(100% - 48px, 900px);
   margin: 0 auto;
@@ -1136,6 +1147,10 @@ body {
   }
 }
 
+/*
+ * Staff directory and roster cards.
+ * Tabs, role panels, team grids, and veteran cards share this layout surface.
+ */
 .staff-directory {
   width: min(100% - 48px, 1120px);
   margin: 0 auto;
@@ -1388,6 +1403,10 @@ body {
   color: #ffd1d1;
 }
 
+/*
+ * Staff Chat surface.
+ * The chat frame is bounded while the message feed owns its own vertical scrollbar.
+ */
 .admin-chat {
   /* Keep the chat surface within a viewport-sized frame so only the message feed scrolls. */
   display: grid;
@@ -1557,6 +1576,10 @@ body {
   }
 }
 
+/*
+ * Public News feed and article presentation.
+ * These rules keep list cards compact and use a separate modal for full articles.
+ */
 .news-feed {
   display: grid;
   width: min(100% - 48px, 1040px);
@@ -1709,7 +1732,11 @@ body {
   cursor: pointer;
 }
 
-/* News editor layout groups template controls, document editing, and comment review without nesting cards. */
+/*
+ * News editor workspace layout.
+ * Template controls, document editing, drafts, and comment review share this surface
+ * without turning every section into a nested card.
+ */
 .news-editor {
   width: min(100% - 48px, 1180px);
   margin: 0 auto;
