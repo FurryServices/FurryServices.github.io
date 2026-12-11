@@ -74,7 +74,9 @@ const navigationItems = [
     ],
   },
   { type: "link", label: "News", path: "sites/news.html" },
-  { type: "link", label: "Picture Corner", path: "sites/picture_corner.html" }
+  { type: "link", label: "Picture Corner", path: "sites/picture_corner.html" },
+  { type: "link", label: "Terms of Service", path: "sites/terms.html" },
+  { type: "link", label: "Privacy Policy", path: "sites/privacy.html" },
 ];
 const logoUrl = new URL("pics/logos/Default no text.png", scriptUrl);
 const homeItem = navigationItems.find((item) => item.type === "link" && item.label === "Home");
@@ -360,5 +362,6 @@ document.addEventListener("furry-auth-state", (event) => {
 
 const accountScript = document.createElement("script");
 accountScript.type = "module";
-accountScript.src = new URL("account.js", scriptUrl).href;
+// Cache-bust the account settings module so new account actions do not wait for a stale browser copy.
+accountScript.src = new URL("account.js?v=7", scriptUrl).href;
 document.body.append(accountScript);

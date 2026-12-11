@@ -33,11 +33,10 @@ function explainAuthError(error) {
     "auth/invalid-credential": "That email or password was not accepted.",
     "auth/weak-password": "Choose a password with at least 6 characters.",
     "auth/invalid-email": "Enter a valid email address.",
-    "storage/unauthorized": "Firebase Storage rejected this upload. Check the avatar Storage rules.",
-    "storage/quota-exceeded": "Firebase Storage is over quota.",
     "account/invalid-avatar-type": "Choose a PNG, JPEG, GIF, or WebP image.",
     "account/avatar-too-large": "Choose an image smaller than 5 MB.",
     "account/invalid-username": "Username must be 3–32 letters, numbers, dots, underscores, or hyphens.",
+    "account/delete-confirmation-required": "Type DELETE exactly to confirm account deletion.",
   };
   return messages[error.code] || `Sign-in failed (${error.code || "unknown error"}).`;
 }
@@ -94,15 +93,13 @@ function updateAccountButton(user) {
 
 // Load Firebase modules together, initialize shared account services, and bind all dialog flows after the DOM exists.
 async function initializeAccount() {
-  const [appSdk, authSdk, storageSdk, firestoreSdk] = await Promise.all([
+  const [appSdk, authSdk, firestoreSdk] = await Promise.all([
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-app.js`),
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-auth.js`),
-    import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-storage.js`),
     import(`https://www.gstatic.com/firebasejs/${firebaseVersion}/firebase-firestore.js`),
   ]);
   const app = appSdk.initializeApp(firebaseConfig);
   const auth = authSdk.getAuth(app);
-  const storage = storageSdk.getStorage(app);
   const database = firestoreSdk.getFirestore(app);
   let accountView = "summary";
 
@@ -118,7 +115,7 @@ async function initializeAccount() {
     return { label, input };
   }
 
-  // Keep the current dialog view open and translate provider or Storage failures into a message beside the form.
+  // Keep the current dialog view open and translate provider failures into a message beside the form.
   function renderAuthError(user, error) {
     render(user, explainAuthError(error), user ? accountView : "summary");
     if (!dialog.open) dialog.showModal();
@@ -194,44 +191,39 @@ async function initializeAccount() {
         const profileForm = element("form", "account-email-form");
         const displayName = createField("Display name", "text", user.displayName, "name");
         const photoUrl = createField("Profile photo URL", "url", user.photoURL, "url");
-        const uploadLabel = element("label", "account-field", "Upload profile photo");
-        const uploadInput = element("input", "account-input account-file-input");
-        uploadInput.type = "file";
-        uploadInput.accept = "image/png,image/jpeg,image/gif,image/webp";
-        uploadLabel.append(uploadInput);
+        photoUrl.input.required = false;
         const saveProfile = button("Save profile");
         saveProfile.type = "submit";
-        profileForm.append(displayName.label, photoUrl.label, uploadLabel);
-        profileForm.append(element("p", "account-help", "Use a photo URL or upload a PNG, JPEG, GIF, or WebP under 5 MB."));
+        profileForm.append(displayName.label, photoUrl.label);
+        profileForm.append(element("p", "account-help", "Enter a direct image URL, or leave it blank to use the default avatar."));
         profileForm.append(saveProfile);
-        // Validate and upload the optional file first, then update the Auth profile with the resulting photo URL.
+        // Update both Auth and Firestore with the optional profile-photo URL.
         profileForm.addEventListener("submit", async (event) => {
           event.preventDefault();
           try {
-            // Validate and upload the optional file first, then update the public Auth profile in the same save operation.
-            let nextPhotoUrl = photoUrl.input.value.trim() || null;
-            const file = uploadInput.files?.[0];
-
-            if (file) {
-              const acceptedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-              if (!acceptedTypes.includes(file.type)) {
-                throw Object.assign(new Error(), { code: "account/invalid-avatar-type" });
-              }
-              if (file.size > 5 * 1024 * 1024) {
-                throw Object.assign(new Error(), { code: "account/avatar-too-large" });
-              }
-
-              const avatarRef = storageSdk.ref(storage, `avatars/${auth.currentUser.uid}/profile`);
-              const uploadedAvatar = await storageSdk.uploadBytes(avatarRef, file, { contentType: file.type });
-              nextPhotoUrl = await storageSdk.getDownloadURL(uploadedAvatar.ref);
-            }
+            const nextPhotoUrl = photoUrl.input.value.trim() || null;
 
             await authSdk.updateProfile(auth.currentUser, {
               displayName: displayName.input.value.trim(),
               photoURL: nextPhotoUrl,
             });
+
+            // Keep the Firestore profile in sync because navigation and account features read both identity sources.
+            await firestoreSdk.setDoc(
+              firestoreSdk.doc(database, "users", auth.currentUser.uid),
+              {
+                displayName: displayName.input.value.trim(),
+                photoURL: nextPhotoUrl,
+                updatedAt: firestoreSdk.serverTimestamp(),
+              },
+              { merge: true },
+            );
+
             updateAccountButton(auth.currentUser);
             render(auth.currentUser, "Profile updated.", "settings");
+            document.dispatchEvent(new CustomEvent("furry-auth-state", {
+              detail: { user: auth.currentUser, claims: {}, firestorePermissions: {} },
+            }));
           } catch (error) {
             renderAuthError(auth.currentUser, error);
           }
@@ -295,6 +287,47 @@ async function initializeAccount() {
           passwordSection.append(element("p", "account-feedback", "Your password is managed by your sign-in provider."));
         }
         content.append(passwordSection);
+
+        // Require confirmation and recent authentication before permanently removing the signed-in account.
+        const deleteSection = element("section", "account-settings-section account-danger-section");
+        deleteSection.append(element("h3", "", "Delete account"));
+        deleteSection.append(element("p", "account-help", "This permanently removes your sign-in and profile. It cannot be undone."));
+        const deleteForm = element("form", "account-email-form");
+        const hasPasswordProviderForDelete = user.providerData.some((provider) => provider.providerId === "password");
+        const deletePassword = hasPasswordProviderForDelete
+          ? createField("Current password", "password", "", "current-password")
+          : null;
+        if (deletePassword) deleteForm.append(deletePassword.label);
+        const confirmDelete = createField("Type DELETE to confirm", "text", "", "off");
+        confirmDelete.input.pattern = "DELETE";
+        deleteForm.append(confirmDelete.label);
+        const deleteButton = button("Delete my account", "account-action account-delete");
+        deleteButton.type = "submit";
+        deleteForm.append(deleteButton);
+
+        deleteForm.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (confirmDelete.input.value !== "DELETE") {
+            renderAuthError(auth.currentUser, Object.assign(new Error(), { code: "account/delete-confirmation-required" }));
+            return;
+          }
+
+          deleteButton.disabled = true;
+          try {
+            await reauthenticateUser(auth.currentUser, deletePassword?.input.value);
+
+            await firestoreSdk.deleteDoc(firestoreSdk.doc(database, "users", auth.currentUser.uid));
+            await authSdk.deleteUser(auth.currentUser);
+            await dialog.close();
+          } catch (error) {
+            renderAuthError(auth.currentUser, error);
+          } finally {
+            deleteButton.disabled = false;
+          }
+        });
+
+        deleteSection.append(deleteForm);
+        content.append(deleteSection);
       } else {
         if (message) content.append(feedback);
         const settingsButton = button("Account settings");
